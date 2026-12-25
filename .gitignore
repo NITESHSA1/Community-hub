@@ -1,0 +1,49 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Java / Maven
+backend/target/
+*.class
+*.jar
+*.war
+*.log
+
+# Node / Vite / Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/coverage/
+npm-debug.log*
+
+# Python / ML
+ml/.venv/
+ml/__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+ml/.coverage
+ml/htmlcov/
+ml/artifacts/
+*.pkl
+*.joblib
+*.pt
+
+# Local storage & database dumps
+uploads/
+storage/
+*.sql.bak
+*.dump
+
+# Binary planning documents (keep local copies; track .md versions only)
+docs/plan/*.docx
+
+# IDEs & OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
