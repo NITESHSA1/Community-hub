@@ -9,7 +9,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import javax.crypto.SecretKey;
+import java.security.SecureRandom;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.Date;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -17,10 +19,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class JwtServiceTest {
 
-    private static final String VALID_SECRET = "dGVzdC1vbmx5LWp3dC1zZWNyZXQta2V5LWZvci1jb21tdW5pdHlodWItMzItYnl0ZXM=";
-    private static final String OTHER_SECRET = "YW5vdGhlci10ZXN0LW9ubHktand0LXNlY3JldC1rZXktMzItYnl0ZXMtbG9uZyE=";
+    private static final String VALID_SECRET = randomBase64Key();
+    private static final String OTHER_SECRET = randomBase64Key();
     private static final String ISSUER = "communityhub-test";
     private static final String AUDIENCE = "communityhub-api-test";
+
+    private static String randomBase64Key() {
+        byte[] bytes = new byte[32];
+        new SecureRandom().nextBytes(bytes);
+        return Base64.getEncoder().encodeToString(bytes);
+    }
 
     @Test
     void constructorRejectsInvalidConfig() {

@@ -18,8 +18,8 @@ spring:
 
 app:
   jwt:
-    # Test-only dummy Base64-encoded 256-bit key (never used outside automated tests).
-    secret: dGVzdC1vbmx5LWp3dC1zZWNyZXQta2V5LWZvci1jb21tdW5pdHlodWItMzItYnl0ZXM=
+    # Populated at test runtime by TestJwtSecretPostProcessor (or APP_JWT_SECRET in CI).
+    secret: ${APP_JWT_SECRET:}
     expiration-seconds: 3600
     issuer: communityhub-test
     audience: communityhub-api-test

@@ -22,7 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -724,18 +724,24 @@ class ComplaintSliceIntegrationTest {
         assertThatThrownBy(() -> jdbcTemplate.update(
                 "INSERT INTO flats (community_id, tower_code, flat_number, floor_number, status, created_at) VALUES (?, 'Z', '999', 9, 'BROKEN', CURRENT_TIMESTAMP)",
                 community1.getId()
-        )).isInstanceOf(DataIntegrityViolationException.class);
+        ))
+                .isInstanceOf(DataAccessException.class)
+                .satisfies(ex -> assertThat(ex.getMessage()).containsIgnoringCase("chk_flats_status"));
 
         UserEntity resA = userRepository.findByEmailIgnoreCase("res.a@test.local").orElseThrow();
         assertThatThrownBy(() -> jdbcTemplate.update(
                 "INSERT INTO complaints (community_id, flat_id, created_by_user_id, title, location_zone, category, status, version, created_at, updated_at) VALUES (?, ?, ?, 'T', 'L', 'INVALID', 'OPEN', 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
                 community1.getId(), flatA.getId(), resA.getId()
-        )).isInstanceOf(DataIntegrityViolationException.class);
+        ))
+                .isInstanceOf(DataAccessException.class)
+                .satisfies(ex -> assertThat(ex.getMessage()).containsIgnoringCase("chk_complaints_category"));
 
         assertThatThrownBy(() -> jdbcTemplate.update(
                 "INSERT INTO complaints (community_id, flat_id, created_by_user_id, title, location_zone, category, status, version, created_at, updated_at) VALUES (?, ?, ?, 'T', 'L', 'PLUMBING', 'BOGUS', 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
                 community1.getId(), flatA.getId(), resA.getId()
-        )).isInstanceOf(DataIntegrityViolationException.class);
+        ))
+                .isInstanceOf(DataAccessException.class)
+                .satisfies(ex -> assertThat(ex.getMessage()).containsIgnoringCase("chk_complaints_status"));
     }
 
     @Test
