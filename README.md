@@ -93,25 +93,110 @@ Integrate an AI assistant to answer common apartment-related questions, classify
 
 | Component | Technology |
 |---|---|
-| Frontend | React.js |
-| Backend | Java Spring Boot |
-| Database | MySQL |
-| Authentication | Spring Security + JWT |
-| AI Integration | LLM API |
-| API Communication | REST APIs |
-| Frontend Styling | Tailwind CSS / CSS |
-| Version Control | Git and GitHub |
-| Deployment | Cloud Hosting |
+| Frontend | React + Vite + TypeScript + Tailwind CSS (`frontend/`) |
+| Backend | Java 21 + Spring Boot (modular monolith, `backend/`) |
+| Database | MySQL 8 with Flyway migrations |
+| ML Service | Python 3.11 + FastAPI + scikit-learn (`ml/`) |
+| Documentation | Planning, audit, requirements, architecture, Git workflow (`docs/`) |
+| Version Control & CI | Git, GitHub, and GitHub Actions (`.github/workflows/ci.yml`) |
 
-## 🏗️ Proposed System Architecture
+## ⚙️ Local Setup
 
-CommunityHub follows a client-server architecture consisting of the following layers:
+### Prerequisites
+- **Java 21** and **Maven 3.9+**
+- **Node.js 20+** and **npm**
+- **Python 3.11+**
+- **Docker** (with Docker Compose) for MySQL 8
 
-1. **Frontend Layer:** React.js provides responsive interfaces for residents, administrators, security guards, and maintenance staff.
-2. **Backend Layer:** Spring Boot handles business logic, authentication, authorization, and REST API requests.
-3. **Database Layer:** MySQL stores resident information, visitor records, complaints, payments, bookings, and other application data.
-4. **AI Layer:** An LLM API supports intelligent assistance and AI-powered features.
-5. **Deployment Layer:** Cloud hosting makes the application accessible through desktop and mobile browsers.
+### 1. Environment Configuration
+Copy `.env.example` to `.env` and fill in local-only values (never commit `.env`):
+```bash
+cp .env.example .env
+```
+
+### 2. Start MySQL 8 (Docker Compose)
+```bash
+docker compose up -d mysql
+docker compose ps
+```
+
+### 3. Run the Backend (`backend/`)
+```bash
+cd backend
+mvn test                     # runs unit + integration tests against H2 (MySQL mode) + Flyway V1-V3
+mvn spring-boot:run          # connects to MySQL 8 using DB_* env vars
+```
+Endpoints currently implemented:
+- `GET /api/v1/health` (public)
+- `POST /api/v1/auth/login` (rate-limited, BCrypt timing-equalised)
+- `GET /api/v1/auth/me` (authenticated)
+- `POST /api/v1/complaints` (`RESIDENT`, supports `Idempotency-Key` and multi-flat `flatId` selection)
+- `GET /api/v1/complaints` (`ADMIN` community-scoped / `RESIDENT` own flats, paginated & filtered)
+- `GET /api/v1/complaints/{id}` (`ADMIN` community-scoped / `RESIDENT` own flats; returns `404` for other flats)
+- `PATCH /api/v1/complaints/{id}` (`ADMIN`, optimistic-lock `version` check & status transition enforcement)
+
+### 4. Run the ML Service (`ml/`)
+```bash
+cd ml
+python -m venv .venv
+# Windows PowerShell: .venv\Scripts\Activate.ps1
+# macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+pytest -v
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+Health check: `GET http://localhost:8000/health`
+
+### 5. Run the Frontend (`frontend/`)
+```bash
+cd frontend
+npm install
+npm run typecheck
+npm test
+npm run build
+npm run dev
+```
+App URL: `http://localhost:5173`
+
+### Repository Layout & Docs
+- `frontend/` — React + Vite + TypeScript + Tailwind SPA (login, resident & admin complaints slice with session verification via `/api/v1/auth/me`, pagination, draft preservation)
+- `backend/` — Java 21 + Spring Boot modular monolith (`health`, `auth`, `community`, `flat`, `complaint`, `common`; Flyway `V1`–`V3`)
+- `ml/` — Python FastAPI + scikit-learn sidecar scaffold (`GET /health`; internal only)
+- `docs/` — [audit.md](docs/audit.md), [requirements.md](docs/requirements.md), [architecture.md](docs/architecture.md), [git-workflow.md](docs/git-workflow.md), and `docs/plan/`
+
+## ✅ Current Status: Built vs. Still Planned
+
+### Actually Built (Local Workspace — Not Yet Merged to `main`)
+- **Repository & CI Scaffold:** `frontend/`, `backend/`, `ml/`, `docker-compose.yml` (minimal MySQL 8 env), `.gitignore` (ignores `.env`, local artifacts, `docs/plan/*.docx`), `.env.example`, and GitHub Actions (`.github/workflows/ci.yml` with Gitleaks secret scan, H2 + MySQL 8 integration tests, runtime-generated CI secrets, frontend checks, and ML `pytest`).
+- **Database Migrations (Flyway `V1`–`V3`):** `communities`, `users`, `flats`, `user_flats`, `complaints`, and `idempotency_keys` with `community_id` tenant scoping, unique keys, and `CHECK` constraints (`users.role`, `user_flats.occupancy_type`, `flats.status`, `complaints.category`, `complaints.status`).
+- **Backend Auth & Complaints Slice (`backend/`):**
+  - `GET /api/v1/health` (public)
+  - `POST /api/v1/auth/login` (BCrypt timing-equalised, field length limits, in-memory rate limiting) and `GET /api/v1/auth/me`
+  - JWT issuer/audience/claim validation (`401` on missing/invalid claims), active-user reload per request, `AuthService` port (no direct cross-module `UserRepository` injection), default Spring Security generated user excluded
+  - `POST /api/v1/complaints` (`RESIDENT`, multi-flat `flatId` selection, `Idempotency-Key` + CORS support, optional non-blank `description`)
+  - `GET /api/v1/complaints` and `GET /api/v1/complaints/{id}` (`community_id` scoped, `ADMIN` / own-flat `RESIDENT`, `404` for foreign flats, stable `createdAt DESC, id DESC` sorting, pagination & filters)
+  - `PATCH /api/v1/complaints/{id}` (`ADMIN`, optimistic-lock `version` check, status transitions `OPEN → IN_PROGRESS → RESOLVED → CLOSED` + `RESOLVED → IN_PROGRESS`, `null` notes preserved, blank text & reset to `UNCATEGORISED` rejected)
+  - Safe `X-Correlation-ID` validation + SLF4J MDC, standardized `ErrorResponse` (`400`/`401`/`403`/`404`/`405`/`409`/`429`/`500` with 500 error logging), and `dev`-only `DevDataSeeder`
+- **Frontend Complaints Slice (`frontend/`):** Login view, `fetchMe` session check on app load, multi-flat resident selector, `Idempotency-Key` retry retention, separate load/submit errors, admin optimistic-lock `version` submission, 2000-char `resolutionNotes` textarea preserving existing notes when blank, unsaved draft retention across filter/page changes, pagination, and `AbortController` stale-request guards.
+- **ML Sidecar Scaffold (`ml/`):** FastAPI `GET /health` endpoint and test (internal only, no frontend URL).
+- **Docs:** `AGENTS.md`, redacted `docs/plan/week1.md`–`week9.md`, `docs/audit.md`, `docs/requirements.md`, `docs/architecture.md`, and `docs/git-workflow.md`.
+- **Automated Tests (verified locally):** Backend `23` tests (H2 MySQL mode) + JAR package, Frontend `tsc --noEmit` + `8` Vitest tests + `vite build`, ML `1` `pytest` test.
+
+### Still Planned (Not Yet Built)
+- **Auth Hardening:** Refresh tokens, server-side logout/token revocation table, `HttpOnly` cookie session storage, and distributed rate limiting.
+- **Core Modules (`FR-01`–`FR-11`):** Towers/flats/residents CRUD (`FR-01`), visitors & approval workflow (`FR-02`), complaint staff assignment/attachments/WebSocket updates (`FR-03`), maintenance billing/payments/receipts (`FR-04`), amenity booking (`FR-05`), announcements (`FR-06`), staff directory/attendance (`FR-07`), parking (`FR-08`), finance ledger (`FR-09`), document management (`FR-10`), and in-app notifications (`FR-11`).
+- **ML / AI (`FR-12`):** Synthetic labeled dataset, `scikit-learn` complaint classifier/urgency model, `POST /api/v1/ml/triage` bridge with `X-Internal-Token` and timeout fallback, `ai_audit_logs`, and policy FAQ assistant (`PUBLIC_RESIDENT` docs only).
+- **Deployment & Verification:** Real MySQL 8 CI run (requires GitHub Actions / Docker), cloud staging deployment, load testing, and Week 10–12 deliverables.
+
+## 🏗️ System Architecture
+
+CommunityHub uses a **modular monolith + local ML sidecar** architecture (see [docs/architecture.md](docs/architecture.md)):
+
+1. **Frontend Layer:** React + Vite + TypeScript + Tailwind SPA (`frontend/`) for responsive desktop and mobile browser access.
+2. **Backend Layer:** Java 21 + Spring Boot modular monolith (`backend/`, package by feature) handling auth, RBAC, tenant/flat isolation, business logic, and REST APIs.
+3. **Database Layer:** MySQL 8 with Flyway versioned migrations (`backend/src/main/resources/db/migration/`).
+4. **AI / ML Sidecar Layer:** Internal Python FastAPI + scikit-learn service (`ml/`) for complaint triage (scaffolded; classifier not yet trained or wired).
+5. **Deployment Layer:** Local Docker Compose (`mysql:8.0`) and planned cloud VM / container deployment.
 
 ## 🔄 Proposed System Workflow
 

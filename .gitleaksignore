@@ -1,0 +1,3 @@
+a515b6f215bd24ffdfab4a0efaed9b45256aebfa:backend/src/main/resources/application-test.yml:generic-api-key:22
+a515b6f215bd24ffdfab4a0efaed9b45256aebfa:backend/src/test/java/com/communityhub/auth/JwtServiceTest.java:generic-api-key:20
+a515b6f215bd24ffdfab4a0efaed9b45256aebfa:backend/src/test/java/com/communityhub/auth/JwtServiceTest.java:generic-api-key:21
