@@ -9,6 +9,8 @@ import com.communityhub.common.IdempotencyService;
 import com.communityhub.common.PageResponse;
 import com.communityhub.flat.FlatEntity;
 import com.communityhub.flat.FlatMembershipService;
+import com.communityhub.notification.DomainNotificationEvents;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -39,6 +41,7 @@ public class VisitorService {
     private final IdempotencyService idempotencyService;
     private final VisitorProperties visitorProperties;
     private final VisitorEventPublisher eventPublisher;
+    private final ApplicationEventPublisher domainEventPublisher;
     private final Clock clock;
     private final TransactionTemplate writeTx;
     private final TransactionTemplate readTx;
@@ -50,6 +53,7 @@ public class VisitorService {
             IdempotencyService idempotencyService,
             VisitorProperties visitorProperties,
             VisitorEventPublisher eventPublisher,
+            ApplicationEventPublisher domainEventPublisher,
             Clock clock,
             PlatformTransactionManager transactionManager
     ) {
@@ -59,6 +63,7 @@ public class VisitorService {
         this.idempotencyService = idempotencyService;
         this.visitorProperties = visitorProperties;
         this.eventPublisher = eventPublisher;
+        this.domainEventPublisher = domainEventPublisher;
         this.clock = clock;
         this.writeTx = new TransactionTemplate(transactionManager);
         this.writeTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -129,6 +134,14 @@ public class VisitorService {
             }
 
             publishAfterCommit("visitor.requested", dto);
+            domainEventPublisher.publishEvent(new DomainNotificationEvents.VisitorRequestedEvent(
+                    dto.communityId(),
+                    dto.flatId(),
+                    dto.id(),
+                    dto.visitorName(),
+                    dto.purpose(),
+                    dto.flatLabel()
+            ));
             return dto;
         });
     }

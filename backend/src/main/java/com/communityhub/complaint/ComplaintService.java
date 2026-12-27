@@ -9,6 +9,8 @@ import com.communityhub.common.IdempotencyService;
 import com.communityhub.common.PageResponse;
 import com.communityhub.flat.FlatEntity;
 import com.communityhub.flat.FlatMembershipService;
+import com.communityhub.notification.DomainNotificationEvents;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -45,6 +47,7 @@ public class ComplaintService {
     private final AuthService authService;
     private final FlatMembershipService flatMembershipService;
     private final IdempotencyService idempotencyService;
+    private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
     public ComplaintService(
@@ -52,12 +55,14 @@ public class ComplaintService {
             AuthService authService,
             FlatMembershipService flatMembershipService,
             IdempotencyService idempotencyService,
+            ApplicationEventPublisher eventPublisher,
             Clock clock
     ) {
         this.complaintRepository = complaintRepository;
         this.authService = authService;
         this.flatMembershipService = flatMembershipService;
         this.idempotencyService = idempotencyService;
+        this.eventPublisher = eventPublisher;
         this.clock = clock;
     }
 
@@ -125,6 +130,14 @@ public class ComplaintService {
                     dto
             );
         }
+        eventPublisher.publishEvent(new DomainNotificationEvents.ComplaintCreatedEvent(
+                dto.communityId(),
+                dto.id(),
+                dto.flatLabel(),
+                dto.title(),
+                dto.category().name(),
+                dto.urgency().name()
+        ));
         return dto;
     }
 
@@ -310,6 +323,7 @@ public class ComplaintService {
             );
         }
 
+        ComplaintStatus previousStatus = entity.getStatus();
         entity.setCategory(request.category());
         entity.setUrgency(request.urgency());
         entity.setStatus(request.status());
@@ -317,7 +331,17 @@ public class ComplaintService {
             entity.setResolutionNotes(request.resolutionNotes().trim());
         }
 
-        return toDto(complaintRepository.saveAndFlush(entity));
+        ComplaintDto dto = toDto(complaintRepository.saveAndFlush(entity));
+        if (previousStatus != dto.status()) {
+            eventPublisher.publishEvent(new DomainNotificationEvents.ComplaintStatusChangedEvent(
+                    dto.communityId(),
+                    dto.flatId(),
+                    dto.id(),
+                    dto.title(),
+                    dto.status().name()
+            ));
+        }
+        return dto;
     }
 
     static Instant computePeriodStart(Instant now, ZoneId zone, SummaryPeriod period) {

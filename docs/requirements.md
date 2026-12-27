@@ -221,7 +221,7 @@ CommunityHub is a centralized web platform for apartment communities and residen
 *Notify users about visitor approvals, complaint updates, bills, bookings, and announcements.*
 
 - **US-11.1 (`Must`) — In-App Notification Feed:** *As any authenticated user*, I want to see an unread count and list of my own notifications for key events (visitor request/decision, complaint assignment/status change, new bill/receipt, booking confirmation/cancellation, announcement) and mark them read.
-  - **AC:** User sees **only** notifications where `recipient_user_id = current_user.id`; marking another user's notification read returns `403`.
+  - **AC:** User sees **only** notifications where `recipient_user_id = current_user.id`; marking another user's notification read returns `404 Not Found` (matching the IDOR-safe policy used by complaints and visitors so notification IDs cannot be probed).
   - **AC:** Notification generation does not break the primary transaction if notification dispatch fails (logged cleanly).
 - **US-11.2 (`Later`) — Email, SMS & Push Channels:** *As a user*, I want opt-in email/SMS/push alerts for urgent events (visitor arrival, emergency notice, payment receipt).
 

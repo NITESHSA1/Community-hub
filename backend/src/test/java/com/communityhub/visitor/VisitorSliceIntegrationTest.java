@@ -165,6 +165,11 @@ class VisitorSliceIntegrationTest {
             );
             createdVisitorIds.clear();
         }
+        jdbcTemplate.update(
+                "DELETE FROM notifications WHERE community_id IN (?, ?)",
+                community1.getId(),
+                community2.getId()
+        );
         createdUserFlatIds.forEach(id -> userFlatRepository.deleteById(id));
         createdUserIds.forEach(id -> userRepository.deleteById(id));
         createdFlatIds.forEach(id -> flatRepository.deleteById(id));

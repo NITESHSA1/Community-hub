@@ -1,4 +1,6 @@
 import type {
+  AnnouncementCategory,
+  AnnouncementDto,
   ApiErrorResponse,
   ComplaintCategory,
   ComplaintDto,
@@ -7,8 +9,11 @@ import type {
   ComplaintUrgency,
   FlatOption,
   LoginResponse,
+  MarkAllReadResponse,
+  NotificationDto,
   PageResponse,
   SummaryPeriod,
+  UnreadCountDto,
   UserSummary,
   VisitorDecision,
   VisitorDto,
@@ -230,6 +235,90 @@ export function decideVisitor(
     {
       method: 'PATCH',
       body: JSON.stringify({ decision }),
+    },
+    token
+  );
+}
+
+export function listNotifications(
+  token: string,
+  options: { unreadOnly?: boolean; page?: number; size?: number } = {},
+  signal?: AbortSignal
+): Promise<PageResponse<NotificationDto>> {
+  const params = new URLSearchParams({
+    unreadOnly: String(options.unreadOnly ?? false),
+    page: String(options.page ?? 0),
+    size: String(options.size ?? DEFAULT_PAGE_SIZE),
+  });
+  return request<PageResponse<NotificationDto>>(
+    `/api/v1/notifications?${params.toString()}`,
+    { signal },
+    token
+  );
+}
+
+export function fetchUnreadNotificationCount(
+  token: string,
+  signal?: AbortSignal
+): Promise<UnreadCountDto> {
+  return request<UnreadCountDto>('/api/v1/notifications/unread-count', { signal }, token);
+}
+
+export function markNotificationRead(token: string, id: number): Promise<NotificationDto> {
+  return request<NotificationDto>(
+    `/api/v1/notifications/${id}/read`,
+    {
+      method: 'PATCH',
+    },
+    token
+  );
+}
+
+export function markAllNotificationsRead(token: string): Promise<MarkAllReadResponse> {
+  return request<MarkAllReadResponse>(
+    '/api/v1/notifications/read-all',
+    {
+      method: 'POST',
+    },
+    token
+  );
+}
+
+export function listAnnouncements(
+  token: string,
+  options: { page?: number; size?: number } = {},
+  signal?: AbortSignal
+): Promise<PageResponse<AnnouncementDto>> {
+  const params = new URLSearchParams({
+    page: String(options.page ?? 0),
+    size: String(options.size ?? DEFAULT_PAGE_SIZE),
+  });
+  return request<PageResponse<AnnouncementDto>>(
+    `/api/v1/announcements?${params.toString()}`,
+    { signal },
+    token
+  );
+}
+
+export function createAnnouncement(
+  token: string,
+  payload: {
+    title: string;
+    body: string;
+    category: AnnouncementCategory;
+  },
+  idempotencyKey?: string
+): Promise<AnnouncementDto> {
+  const headers: Record<string, string> = {};
+  if (idempotencyKey) {
+    headers['Idempotency-Key'] = idempotencyKey;
+  }
+  return request<AnnouncementDto>(
+    '/api/v1/announcements',
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
     },
     token
   );

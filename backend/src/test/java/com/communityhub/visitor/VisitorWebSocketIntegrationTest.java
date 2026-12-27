@@ -169,6 +169,11 @@ class VisitorWebSocketIntegrationTest {
                 community2.getId()
         );
         jdbcTemplate.update(
+                "DELETE FROM notifications WHERE community_id IN (?, ?)",
+                community1.getId(),
+                community2.getId()
+        );
+        jdbcTemplate.update(
                 "DELETE FROM visitors WHERE community_id IN (?, ?)",
                 community1.getId(),
                 community2.getId()

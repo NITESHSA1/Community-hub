@@ -94,6 +94,11 @@ public class AuthService {
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "User not found"));
     }
 
+    @Transactional(readOnly = true)
+    public List<UserEntity> getActiveUsersByRole(Long communityId, Role role) {
+        return userRepository.findByCommunity_IdAndRoleAndActiveTrueOrderByIdAsc(communityId, role);
+    }
+
     public long getLoginRateLimitWindowSeconds() {
         return loginRateLimiter.getWindowSeconds();
     }

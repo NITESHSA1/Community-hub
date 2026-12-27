@@ -1,5 +1,6 @@
 package com.communityhub.flat;
 
+import com.communityhub.auth.Role;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,6 +33,15 @@ public class FlatMembershipService {
         return getActiveFlatsForUser(userId, communityId).stream()
                 .map(FlatEntity::getId)
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<Long> getActiveResidentUserIdsForFlat(Long flatId, Long communityId) {
+        return userFlatRepository.findActiveUserIdsByFlatIdAndCommunityIdAndRole(
+                flatId,
+                communityId,
+                Role.RESIDENT
+        );
     }
 
     @Transactional(readOnly = true)

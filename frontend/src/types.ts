@@ -202,3 +202,115 @@ export function formatRemainingSeconds(expiresAtIso: string, nowMs: number): str
   const secs = diffSeconds % 60;
   return `Expires in ${mins}:${String(secs).padStart(2, '0')}`;
 }
+
+export type NotificationType =
+  | 'COMPLAINT_CREATED'
+  | 'COMPLAINT_STATUS_CHANGED'
+  | 'COMPLAINT_OVERDUE_REMINDER'
+  | 'VISITOR_REQUESTED';
+
+export type NotificationReferenceType = 'COMPLAINT' | 'VISITOR';
+
+export interface NotificationDto {
+  id: number;
+  type: NotificationType;
+  title: string;
+  message: string;
+  referenceType: NotificationReferenceType | null;
+  referenceId: number | null;
+  read: boolean;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface UnreadCountDto {
+  unreadCount: number;
+}
+
+export interface MarkAllReadResponse {
+  markedReadCount: number;
+  unreadCount: number;
+}
+
+export interface NotificationEventEnvelope {
+  eventId: string;
+  eventType: string;
+  version: number;
+  occurredAt: string;
+  notification: NotificationDto;
+  unreadCount: number;
+}
+
+export type AnnouncementCategory = 'GENERAL' | 'MAINTENANCE' | 'MEETING' | 'EMERGENCY';
+
+export const ANNOUNCEMENT_CATEGORIES: AnnouncementCategory[] = [
+  'GENERAL',
+  'MAINTENANCE',
+  'MEETING',
+  'EMERGENCY',
+];
+
+export interface AnnouncementDto {
+  id: number;
+  communityId: number;
+  title: string;
+  body: string;
+  category: AnnouncementCategory;
+  postedByName: string;
+  createdAt: string;
+}
+
+export function announcementCategoryLabel(category: AnnouncementCategory): string {
+  switch (category) {
+    case 'GENERAL':
+      return 'General';
+    case 'MAINTENANCE':
+      return 'Maintenance';
+    case 'MEETING':
+      return 'Meeting';
+    case 'EMERGENCY':
+      return 'Emergency';
+  }
+}
+
+export function announcementCategoryBadgeClass(category: AnnouncementCategory): string {
+  switch (category) {
+    case 'EMERGENCY':
+      return 'border border-rose-200 bg-rose-50 text-rose-800';
+    case 'MAINTENANCE':
+      return 'border border-amber-200 bg-amber-50 text-amber-800';
+    case 'MEETING':
+      return 'border border-blue-200 bg-blue-50 text-blue-800';
+    case 'GENERAL':
+      return 'border border-slate-200 bg-slate-100 text-slate-700';
+  }
+}
+
+export function notificationTypeLabel(type: NotificationType): string {
+  switch (type) {
+    case 'COMPLAINT_CREATED':
+      return 'New complaint';
+    case 'COMPLAINT_STATUS_CHANGED':
+      return 'Status update';
+    case 'COMPLAINT_OVERDUE_REMINDER':
+      return 'Overdue reminder';
+    case 'VISITOR_REQUESTED':
+      return 'Visitor request';
+  }
+}
+
+export function formatRelativeTime(iso: string, nowMs: number = Date.now()): string {
+  const then = Date.parse(iso);
+  if (!Number.isFinite(then)) {
+    return '';
+  }
+  const diffSec = Math.max(0, Math.floor((nowMs - then) / 1000));
+  if (diffSec < 60) return 'Just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDays = Math.floor(diffHr / 24);
+  if (diffDays < 7) return `${diffDays}d ago`;
+  return new Date(then).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}

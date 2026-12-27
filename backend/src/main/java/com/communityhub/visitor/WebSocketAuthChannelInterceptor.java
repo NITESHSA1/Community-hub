@@ -35,6 +35,8 @@ public class WebSocketAuthChannelInterceptor {
 
     static final Pattern FLAT_TOPIC_PATTERN = Pattern.compile("^/topic/flats/([1-9][0-9]*)/visitors$");
     static final Pattern GATE_TOPIC_PATTERN = Pattern.compile("^/topic/gates/([1-9][0-9]*)/visitors$");
+    static final Pattern USER_NOTIFICATIONS_TOPIC_PATTERN =
+            Pattern.compile("^/topic/users/([1-9][0-9]*)/notifications$");
 
     private final JwtService jwtService;
     private final AuthService authService;
@@ -229,6 +231,12 @@ public class WebSocketAuthChannelInterceptor {
             }
             Long communityId = parsePositiveLong(gateMatcher.group(1));
             return communityId != null && Objects.equals(communityId, user.communityId());
+        }
+
+        Matcher notificationMatcher = USER_NOTIFICATIONS_TOPIC_PATTERN.matcher(destination);
+        if (notificationMatcher.matches()) {
+            Long targetUserId = parsePositiveLong(notificationMatcher.group(1));
+            return targetUserId != null && Objects.equals(targetUserId, user.userId());
         }
 
         return false;

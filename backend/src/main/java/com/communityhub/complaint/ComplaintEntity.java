@@ -68,6 +68,9 @@ public class ComplaintEntity {
     @Column(nullable = false)
     private int version;
 
+    @Column(name = "overdue_reminded_at")
+    private Instant overdueRemindedAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -174,6 +177,10 @@ public class ComplaintEntity {
 
     public int getVersion() {
         return version;
+    }
+
+    public Instant getOverdueRemindedAt() {
+        return overdueRemindedAt;
     }
 
     public Instant getCreatedAt() {
