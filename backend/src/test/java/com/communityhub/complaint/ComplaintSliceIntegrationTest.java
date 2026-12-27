@@ -411,6 +411,7 @@ class ComplaintSliceIntegrationTest {
     void idempotencyKeyPreventsDuplicateComplaintsAndCorsAllowsHeader() throws Exception {
         String tokenA = login("res.a@test.local");
         String key = "idem-test-key-001";
+        long countBefore = complaintRepository.count();
 
         MvcResult first = mockMvc.perform(post("/api/v1/complaints")
                         .header("Authorization", "Bearer " + tokenA)
@@ -435,7 +436,7 @@ class ComplaintSliceIntegrationTest {
         long secondId = objectMapper.readTree(second.getResponse().getContentAsString()).get("id").asLong();
 
         assertThat(secondId).isEqualTo(firstId);
-        assertThat(complaintRepository.count()).isEqualTo(4); // 3 seeded + 1 created
+        assertThat(complaintRepository.count()).isEqualTo(countBefore + 1);
 
         // Invalid key rejected
         mockMvc.perform(post("/api/v1/complaints")

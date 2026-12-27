@@ -41,7 +41,7 @@ export function LoginView({ onLoggedIn }: LoginViewProps) {
         <p className="text-xs font-semibold uppercase tracking-wide text-teal-700">CommunityHub</p>
         <h1 className="mt-1 text-2xl font-bold text-slate-900">Sign in</h1>
         <p className="mt-1 text-sm text-slate-600">
-          Use your resident or admin account to access complaints.
+          Sign in with your resident, guard, or admin account.
         </p>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>

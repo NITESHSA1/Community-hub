@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ApiError, fetchMe } from './api';
 import { AdminView } from './components/AdminView';
+import { GuardView } from './components/GuardView';
 import { LoginView } from './components/LoginView';
 import { ResidentView } from './components/ResidentView';
 import type { LoginResponse } from './types';
@@ -114,14 +115,18 @@ export default function App() {
     return <AdminView token={session.accessToken} user={session.user} onLogout={handleLogout} />;
   }
 
+  if (session.user.role === 'GUARD') {
+    return <GuardView token={session.accessToken} user={session.user} onLogout={handleLogout} />;
+  }
+
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
       <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
         <h1 className="text-lg font-bold text-slate-900">Access limited</h1>
         <p className="mt-2 text-sm text-slate-600">
-          Complaints management is currently available only to <span className="font-mono">RESIDENT</span>{' '}
-          and <span className="font-mono">ADMIN</span> accounts. Signed in as{' '}
-          <span className="font-mono">{session.user.role}</span>.
+          This portal is currently available to <span className="font-mono">RESIDENT</span>,{' '}
+          <span className="font-mono">GUARD</span>, and <span className="font-mono">ADMIN</span>{' '}
+          accounts. Signed in as <span className="font-mono">{session.user.role}</span>.
         </p>
         <button
           type="button"

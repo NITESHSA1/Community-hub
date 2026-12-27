@@ -71,7 +71,14 @@ public class JwtService {
                 .compact();
     }
 
+    public record ParsedToken(AuthenticatedUser user, Instant expiresAt) {
+    }
+
     public AuthenticatedUser parseToken(String token) throws JwtException {
+        return parseTokenWithExpiry(token).user();
+    }
+
+    public ParsedToken parseTokenWithExpiry(String token) throws JwtException {
         Claims claims = Jwts.parser()
                 .verifyWith(secretKey)
                 .requireIssuer(issuer)
@@ -79,6 +86,11 @@ public class JwtService {
                 .build()
                 .parseSignedClaims(token)
                 .getPayload();
+
+        Date expiration = claims.getExpiration();
+        if (expiration == null) {
+            throw new MalformedJwtException("Missing expiration claim");
+        }
 
         String subject = claims.getSubject();
         if (subject == null || subject.isBlank()) {
@@ -113,7 +125,10 @@ public class JwtService {
             throw new MalformedJwtException("Invalid role claim", ex);
         }
 
-        return new AuthenticatedUser(userId, communityId, email, role);
+        return new ParsedToken(
+                new AuthenticatedUser(userId, communityId, email, role),
+                expiration.toInstant()
+        );
     }
 
     public long getExpirationSeconds() {

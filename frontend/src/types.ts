@@ -130,3 +130,75 @@ export interface ApiErrorResponse {
   correlationId: string;
   fieldErrors?: Array<{ field: string; message: string }>;
 }
+
+export type VisitorStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'EXPIRED_NO_REPLY';
+
+export type VisitorDecision = 'APPROVE' | 'REJECT';
+
+export interface FlatOption {
+  id: number;
+  towerCode: string;
+  flatNumber: string;
+  label: string;
+}
+
+export interface VisitorDto {
+  id: number;
+  communityId: number;
+  flatId: number;
+  flatLabel: string;
+  visitorName: string;
+  purpose: string;
+  status: VisitorStatus;
+  expiresAt: string;
+  decidedAt: string | null;
+  expiredAt: string | null;
+  actionHint: string | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VisitorEventEnvelope {
+  eventId: string;
+  eventType: string;
+  version: number;
+  occurredAt: string;
+  payload: VisitorDto;
+}
+
+export function visitorStatusLabel(status: VisitorStatus): string {
+  switch (status) {
+    case 'PENDING':
+      return 'Waiting';
+    case 'APPROVED':
+      return 'Approved';
+    case 'REJECTED':
+      return 'Rejected';
+    case 'EXPIRED_NO_REPLY':
+      return 'Expired';
+  }
+}
+
+export function visitorStatusBadgeClass(status: VisitorStatus): string {
+  switch (status) {
+    case 'PENDING':
+      return 'bg-amber-50 text-amber-800 border border-amber-200';
+    case 'APPROVED':
+      return 'bg-emerald-50 text-emerald-800 border border-emerald-200';
+    case 'REJECTED':
+      return 'bg-red-50 text-red-800 border border-red-200';
+    case 'EXPIRED_NO_REPLY':
+      return 'bg-rose-100 text-rose-800 border border-rose-200';
+  }
+}
+
+export function formatRemainingSeconds(expiresAtIso: string, nowMs: number): string {
+  const diffSeconds = Math.ceil((Date.parse(expiresAtIso) - nowMs) / 1000);
+  if (!Number.isFinite(diffSeconds) || diffSeconds <= 0) {
+    return 'Expiring soon';
+  }
+  const mins = Math.floor(diffSeconds / 60);
+  const secs = diffSeconds % 60;
+  return `Expires in ${mins}:${String(secs).padStart(2, '0')}`;
+}

@@ -31,3 +31,7 @@ app:
     allowed-origins: http://localhost:5173
   demo:
     password: ""
+  visitor:
+    approval-timeout-seconds: 300
+    expiry-poll-ms: 5000
+    expiry-scheduler-enabled: false
