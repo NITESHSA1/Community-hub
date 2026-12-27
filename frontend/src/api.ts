@@ -5,13 +5,20 @@ import type {
   ComplaintStatus,
   ComplaintSummaryDto,
   ComplaintUrgency,
+  FlatOption,
   LoginResponse,
   PageResponse,
   SummaryPeriod,
   UserSummary,
+  VisitorDecision,
+  VisitorDto,
+  VisitorStatus,
 } from './types';
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080').replace(/\/$/, '');
+export const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080').replace(
+  /\/$/,
+  ''
+);
 
 export const DEFAULT_PAGE_SIZE = 20;
 
@@ -159,6 +166,70 @@ export function updateComplaint(
     {
       method: 'PATCH',
       body: JSON.stringify(payload),
+    },
+    token
+  );
+}
+
+export function listFlats(token: string, signal?: AbortSignal): Promise<FlatOption[]> {
+  return request<FlatOption[]>('/api/v1/flats', { signal }, token);
+}
+
+export function createVisitor(
+  token: string,
+  payload: {
+    flatId: number;
+    visitorName: string;
+    purpose: string;
+  },
+  idempotencyKey?: string
+): Promise<VisitorDto> {
+  const headers: Record<string, string> = {};
+  if (idempotencyKey) {
+    headers['Idempotency-Key'] = idempotencyKey;
+  }
+  return request<VisitorDto>(
+    '/api/v1/visitors',
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    },
+    token
+  );
+}
+
+export function listVisitors(
+  token: string,
+  filters: {
+    status?: VisitorStatus | '';
+    page?: number;
+    size?: number;
+  } = {},
+  signal?: AbortSignal
+): Promise<PageResponse<VisitorDto>> {
+  const params = new URLSearchParams({
+    page: String(filters.page ?? 0),
+    size: String(filters.size ?? DEFAULT_PAGE_SIZE),
+  });
+  if (filters.status) params.set('status', filters.status);
+  return request<PageResponse<VisitorDto>>(
+    `/api/v1/visitors?${params.toString()}`,
+    { signal },
+    token
+  );
+}
+
+export function decideVisitor(
+  token: string,
+  id: number,
+  decision: VisitorDecision
+): Promise<VisitorDto> {
+  return request<VisitorDto>(
+    `/api/v1/visitors/${id}/decision`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ decision }),
     },
     token
   );

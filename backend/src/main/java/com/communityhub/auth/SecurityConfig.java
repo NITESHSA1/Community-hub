@@ -69,11 +69,31 @@ public class SecurityConfig {
                         })
                 )
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/api/v1/health", "/api/v1/auth/login").permitAll()
+                        // Permit only the exact native WebSocket upgrade endpoint; STOMP auth runs in ChannelInterceptor.
+                        .requestMatchers("/api/v1/health", "/api/v1/auth/login", "/ws").permitAll()
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();
+    }
+
+    public static List<String> parseStrictAllowedOrigins(String allowedOrigins) {
+        if (allowedOrigins == null || allowedOrigins.isBlank()) {
+            throw new IllegalStateException("CORS_ALLOWED_ORIGINS must configure at least one explicit origin.");
+        }
+        List<String> origins = Arrays.stream(allowedOrigins.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .toList();
+        if (origins.isEmpty()) {
+            throw new IllegalStateException("CORS_ALLOWED_ORIGINS must configure at least one explicit origin.");
+        }
+        for (String origin : origins) {
+            if (origin.contains("*")) {
+                throw new IllegalStateException("Wildcard origins are not permitted in CORS_ALLOWED_ORIGINS.");
+            }
+        }
+        return origins;
     }
 
     @Bean
@@ -81,11 +101,7 @@ public class SecurityConfig {
             @Value("${app.cors.allowed-origins:http://localhost:5173}") String allowedOrigins
     ) {
         CorsConfiguration config = new CorsConfiguration();
-        List<String> origins = Arrays.stream(allowedOrigins.split(","))
-                .map(String::trim)
-                .filter(s -> !s.isEmpty())
-                .toList();
-        config.setAllowedOrigins(origins);
+        config.setAllowedOrigins(parseStrictAllowedOrigins(allowedOrigins));
         config.setAllowedMethods(List.of("GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Correlation-ID", "Idempotency-Key"));
         config.setExposedHeaders(List.of("X-Correlation-ID"));

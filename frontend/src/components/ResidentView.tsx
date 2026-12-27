@@ -3,8 +3,10 @@ import {
   ApiError,
   DEFAULT_PAGE_SIZE,
   createComplaint,
+  decideVisitor,
   generateIdempotencyKey,
   listComplaints,
+  listVisitors,
 } from '../api';
 import {
   COMPLAINT_URGENCIES,
@@ -14,7 +16,12 @@ import {
   type ComplaintDto,
   type ComplaintUrgency,
   type UserSummary,
+  type VisitorDecision,
+  type VisitorDto,
+  type VisitorEventEnvelope,
 } from '../types';
+import { connectVisitorStream, type WsConnectionStatus } from '../ws';
+import { VisitorRequestCard } from './VisitorRequestsPanel';
 
 interface ResidentViewProps {
   token: string;
@@ -22,13 +29,42 @@ interface ResidentViewProps {
   onLogout: () => void;
 }
 
+type ResidentTab = 'complaints' | 'visitors';
+
+function mergeVisitor(list: VisitorDto[], incoming: VisitorDto): VisitorDto[] {
+  const idx = list.findIndex((item) => item.id === incoming.id);
+  if (idx >= 0) {
+    if (incoming.version < list[idx].version) {
+      return list;
+    }
+    const copy = [...list];
+    copy[idx] = incoming;
+    return copy;
+  }
+  return [incoming, ...list].slice(0, DEFAULT_PAGE_SIZE);
+}
+
 export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
+  const [activeTab, setActiveTab] = useState<ResidentTab>('complaints');
+
   const [complaints, setComplaints] = useState<ComplaintDto[]>([]);
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [totalElements, setTotalElements] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [visitors, setVisitors] = useState<VisitorDto[]>([]);
+  const [visitorPage, setVisitorPage] = useState(0);
+  const [visitorTotalPages, setVisitorTotalPages] = useState(0);
+  const [visitorTotalElements, setVisitorTotalElements] = useState(0);
+  const [visitorsLoading, setVisitorsLoading] = useState(true);
+  const [visitorsError, setVisitorsError] = useState<string | null>(null);
+  const [decidingId, setDecidingId] = useState<number | null>(null);
+  const [visitorNotice, setVisitorNotice] = useState<string | null>(null);
+  const [visitorActionError, setVisitorActionError] = useState<string | null>(null);
+  const [wsStatus, setWsStatus] = useState<WsConnectionStatus>('connecting');
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const [selectedFlatId, setSelectedFlatId] = useState<number | undefined>(user.flatIds[0]);
   const [title, setTitle] = useState('');
@@ -42,12 +78,130 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
 
   const idempotencyKeyRef = useRef<string>(generateIdempotencyKey());
   const requestSeqRef = useRef(0);
+  const visitorSeqRef = useRef(0);
+  const visitorPageRef = useRef(visitorPage);
+  visitorPageRef.current = visitorPage;
+
+  const flatIdsKey = user.flatIds.join(',');
 
   useEffect(() => {
     setSelectedFlatId((prev) =>
       prev !== undefined && user.flatIds.includes(prev) ? prev : user.flatIds[0]
     );
   }, [user.flatIds]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  async function loadVisitors(targetPage: number, signal?: AbortSignal) {
+    const seq = ++visitorSeqRef.current;
+    setVisitorsLoading(true);
+    setVisitorsError(null);
+    try {
+      const result = await listVisitors(
+        token,
+        { page: targetPage, size: DEFAULT_PAGE_SIZE },
+        signal
+      );
+      if (signal?.aborted || seq !== visitorSeqRef.current) return;
+      setVisitors(result.content);
+      setVisitorPage(result.page);
+      setVisitorTotalPages(result.totalPages);
+      setVisitorTotalElements(result.totalElements);
+    } catch (err) {
+      if (signal?.aborted || seq !== visitorSeqRef.current) return;
+      if (err instanceof ApiError && err.status === 401) {
+        onLogout();
+        return;
+      }
+      setVisitorsError(
+        err instanceof ApiError ? err.message : 'Could not load visitor requests.'
+      );
+    } finally {
+      if (!signal?.aborted && seq === visitorSeqRef.current) {
+        setVisitorsLoading(false);
+      }
+    }
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadVisitors(visitorPage, controller.signal);
+    return () => controller.abort();
+  }, [token, visitorPage]);
+
+  useEffect(() => {
+    if (user.flatIds.length === 0) {
+      return;
+    }
+    const handleFocus = () => {
+      void loadVisitors(visitorPageRef.current);
+    };
+    window.addEventListener('focus', handleFocus);
+
+    const destinations = user.flatIds.map((id) => `/topic/flats/${id}/visitors`);
+    const disconnect = connectVisitorStream({
+      token,
+      destinations,
+      onStatusChange: setWsStatus,
+      onReconnect: () => void loadVisitors(visitorPageRef.current),
+      onAuthError: onLogout,
+      onEvent: (event: VisitorEventEnvelope) => {
+        const incoming = event.payload;
+        if (visitorPageRef.current === 0) {
+          setVisitors((prev) => {
+            const existed = prev.some((v) => v.id === incoming.id);
+            if (!existed) {
+              setVisitorTotalElements((count) => count + 1);
+            }
+            return mergeVisitor(prev, incoming);
+          });
+        } else {
+          setVisitors((prev) =>
+            prev.some((v) => v.id === incoming.id) ? mergeVisitor(prev, incoming) : prev
+          );
+        }
+        if (event.eventType === 'visitor.requested') {
+          setVisitorNotice(`Visitor waiting at gate: ${incoming.visitorName} (${incoming.flatLabel}).`);
+        }
+      },
+    });
+
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      disconnect();
+    };
+  }, [token, flatIdsKey]);
+
+  async function handleVisitorDecision(visitorId: number, decision: VisitorDecision) {
+    setVisitorActionError(null);
+    setVisitorNotice(null);
+    setDecidingId(visitorId);
+    try {
+      const updated = await decideVisitor(token, visitorId, decision);
+      setVisitors((prev) => mergeVisitor(prev, updated));
+      setVisitorNotice(
+        decision === 'APPROVE'
+          ? `Approved entry for ${updated.visitorName}.`
+          : `Rejected entry for ${updated.visitorName}.`
+      );
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        onLogout();
+        return;
+      }
+      setVisitorActionError(
+        err instanceof ApiError ? err.message : 'Could not save visitor decision.'
+      );
+      if (err instanceof ApiError && (err.status === 409 || err.status === 404)) {
+        void loadVisitors(visitorPageRef.current);
+      }
+    } finally {
+      setDecidingId(null);
+    }
+  }
 
   async function load(targetPage: number, signal?: AbortSignal) {
     const seq = ++requestSeqRef.current;
@@ -156,6 +310,16 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
     }
   }
 
+  const pendingVisitors = visitors.filter((v) => v.status === 'PENDING');
+  const wsLabel =
+    wsStatus === 'connected' ? 'Live' : wsStatus === 'reconnecting' ? 'Reconnecting' : 'Connecting';
+  const wsDotClass =
+    wsStatus === 'connected'
+      ? 'bg-emerald-500'
+      : wsStatus === 'reconnecting'
+        ? 'bg-amber-500'
+        : 'bg-slate-400';
+
   return (
     <div className="min-h-screen bg-slate-50">
       <header className="border-b border-slate-200 bg-white">
@@ -173,17 +337,158 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
               )}
             </h1>
           </div>
-          <button
-            type="button"
-            onClick={onLogout}
-            className="min-h-[44px] rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-100"
-          >
-            Sign out
-          </button>
+          <div className="flex items-center gap-2">
+            {user.flatIds.length > 0 && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700">
+                <span className={`h-2 w-2 rounded-full ${wsDotClass}`} aria-hidden="true" />
+                {wsLabel}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={onLogout}
+              className="min-h-[44px] rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-100"
+            >
+              Sign out
+            </button>
+          </div>
         </div>
       </header>
 
       <main className="mx-auto max-w-4xl space-y-6 px-4 py-6">
+        {visitorActionError && (
+          <div
+            role="alert"
+            className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+          >
+            {visitorActionError}
+          </div>
+        )}
+        {visitorNotice && (
+          <div
+            role="status"
+            className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800"
+          >
+            {visitorNotice}
+          </div>
+        )}
+
+        {activeTab === 'complaints' && pendingVisitors.length > 0 && (
+          <section aria-label="Pending visitor requests" className="space-y-3">
+            <h2 className="text-sm font-semibold text-amber-900">
+              Visitor waiting at the gate
+            </h2>
+            {pendingVisitors.map((v) => (
+              <VisitorRequestCard
+                key={v.id}
+                visitor={v}
+                nowMs={nowMs}
+                busy={decidingId === v.id}
+                onDecide={handleVisitorDecision}
+                highlighted
+              />
+            ))}
+          </section>
+        )}
+
+        <nav aria-label="Resident sections" className="flex gap-2 border-b border-slate-200">
+          <button
+            type="button"
+            onClick={() => setActiveTab('complaints')}
+            className={`min-h-[44px] border-b-2 px-4 text-sm font-semibold ${
+              activeTab === 'complaints'
+                ? 'border-teal-700 text-teal-800'
+                : 'border-transparent text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Complaints
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('visitors')}
+            className={`inline-flex min-h-[44px] items-center gap-2 border-b-2 px-4 text-sm font-semibold ${
+              activeTab === 'visitors'
+                ? 'border-teal-700 text-teal-800'
+                : 'border-transparent text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Visitors
+            {pendingVisitors.length > 0 && (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
+                {pendingVisitors.length}
+              </span>
+            )}
+          </button>
+        </nav>
+
+        {activeTab === 'visitors' ? (
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-semibold text-slate-900">Visitor requests</h2>
+              {visitorTotalElements > 0 && (
+                <p className="text-xs text-slate-500">{visitorTotalElements} total</p>
+              )}
+            </div>
+
+            {visitorsError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+              >
+                {visitorsError}
+              </div>
+            )}
+
+            {visitorsLoading ? (
+              <p className="text-sm text-slate-500">Loading visitor requests...</p>
+            ) : visitors.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
+                No visitor requests for your flat yet.
+              </div>
+            ) : (
+              <ul className="space-y-3">
+                {visitors.map((v) => (
+                  <li key={v.id}>
+                    <VisitorRequestCard
+                      visitor={v}
+                      nowMs={nowMs}
+                      busy={decidingId === v.id}
+                      onDecide={handleVisitorDecision}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {!visitorsLoading && visitorTotalPages > 1 && (
+              <nav
+                aria-label="Visitor requests pagination"
+                className="flex items-center justify-between gap-2 pt-2"
+              >
+                <button
+                  type="button"
+                  disabled={visitorPage <= 0}
+                  onClick={() => setVisitorPage((p) => Math.max(0, p - 1))}
+                  className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                >
+                  Previous
+                </button>
+                <span className="text-xs text-slate-600">
+                  Page {visitorPage + 1} of {visitorTotalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={visitorPage + 1 >= visitorTotalPages}
+                  onClick={() => setVisitorPage((p) => p + 1)}
+                  className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                >
+                  Next
+                </button>
+              </nav>
+            )}
+          </section>
+        ) : (
+          <>
         <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="text-base font-semibold text-slate-900">Submit a complaint</h2>
           <p className="mt-1 text-xs text-slate-500">
@@ -400,6 +705,8 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
             </nav>
           )}
         </section>
+          </>
+        )}
       </main>
     </div>
   );

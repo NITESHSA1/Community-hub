@@ -4,14 +4,19 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Optional;
 
 @Service
 public class FlatMembershipService {
 
-    private final UserFlatRepository userFlatRepository;
+    private static final String INACTIVE_STATUS = "INACTIVE";
 
-    public FlatMembershipService(UserFlatRepository userFlatRepository) {
+    private final UserFlatRepository userFlatRepository;
+    private final FlatRepository flatRepository;
+
+    public FlatMembershipService(UserFlatRepository userFlatRepository, FlatRepository flatRepository) {
         this.userFlatRepository = userFlatRepository;
+        this.flatRepository = flatRepository;
     }
 
     @Transactional(readOnly = true)
@@ -28,4 +33,18 @@ public class FlatMembershipService {
                 .map(FlatEntity::getId)
                 .toList();
     }
+
+    @Transactional(readOnly = true)
+    public List<FlatEntity> getActiveFlatsInCommunity(Long communityId) {
+        return flatRepository.findByCommunity_IdAndStatusNotOrderByTowerCodeAscFlatNumberAsc(
+                communityId,
+                INACTIVE_STATUS
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<FlatEntity> findActiveFlatInCommunity(Long flatId, Long communityId) {
+        return flatRepository.findByIdAndCommunity_IdAndStatusNot(flatId, communityId, INACTIVE_STATUS);
+    }
 }
+

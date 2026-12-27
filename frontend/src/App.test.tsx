@@ -1,6 +1,26 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { vi } from 'vitest';
 import App from './App';
+import type { VisitorEventEnvelope } from './types';
+
+let lastWsOptions: {
+  token: string;
+  destinations: string[];
+  onEvent: (event: VisitorEventEnvelope) => void;
+  onStatusChange?: (status: 'connecting' | 'connected' | 'reconnecting') => void;
+} | null = null;
+
+vi.mock('./ws', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./ws')>().catch(() => ({}));
+  return {
+    ...actual,
+    connectVisitorStream: (opts: NonNullable<typeof lastWsOptions>) => {
+      lastWsOptions = opts;
+      opts.onStatusChange?.('connected');
+      return () => {};
+    },
+  };
+});
 
 function jsonResponse(body: unknown, status = 200) {
   return Promise.resolve(
@@ -67,6 +87,7 @@ describe('CommunityHub complaints slice', () => {
   beforeEach(() => {
     sessionStorage.clear();
     vi.restoreAllMocks();
+    lastWsOptions = null;
   });
 
   it('validates login fields client-side and shows server error on invalid credentials', async () => {
@@ -124,43 +145,227 @@ describe('CommunityHub complaints slice', () => {
     expect(sessionStorage.getItem('communityhub_session')).toBeNull();
   });
 
-  it('shows Access limited view for GUARD/STAFF/COMMITTEE and lets them sign out', async () => {
+  it('shows Access limited view for STAFF/COMMITTEE and lets them sign out', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() =>
       jsonResponse({
-        accessToken: 'jwt-guard',
+        accessToken: 'jwt-staff',
         tokenType: 'Bearer',
         expiresInSeconds: 3600,
-        user: { ...residentUser, role: 'GUARD', flatIds: [], flatLabels: [] },
+        user: { ...residentUser, role: 'STAFF', flatIds: [], flatLabels: [] },
       })
     );
+
+    render(<App />);
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'staff@example.test' } });
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'pass' } });
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+
+    expect(await screen.findByText(/Access limited/i)).toBeInTheDocument();
+    expect(screen.getByText('STAFF')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /sign out/i }));
+    expect(screen.getByRole('heading', { name: /sign in/i })).toBeInTheDocument();
+  });
+
+  it('lets a guard register a visitor, updates live on approval, and alerts to call resident on expiry', async () => {
+    const guardUser = {
+      id: 4,
+      communityId: 1,
+      email: 'guard@example.test',
+      fullName: 'Demo Guard',
+      role: 'GUARD' as const,
+      flatIds: [],
+      flatLabels: [],
+    };
+    const pendingVisitor = {
+      id: 101,
+      communityId: 1,
+      flatId: 1,
+      flatLabel: 'A-101',
+      visitorName: 'Ravi Kumar',
+      purpose: 'Delivery',
+      status: 'PENDING' as const,
+      expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      decidedAt: null,
+      expiredAt: null,
+      actionHint: null,
+      version: 0,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    const expiredVisitor = {
+      ...pendingVisitor,
+      id: 102,
+      visitorName: 'Priya Guest',
+      purpose: 'Guest',
+      flatId: 2,
+      flatLabel: 'B-202',
+      status: 'EXPIRED_NO_REPLY' as const,
+      expiredAt: new Date().toISOString(),
+      actionHint: 'No reply received. Call the resident to confirm entry.',
+      version: 1,
+    };
+
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    fetchMock.mockImplementation((input, init) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/auth/login')) {
+        return jsonResponse({
+          accessToken: 'jwt-guard',
+          tokenType: 'Bearer',
+          expiresInSeconds: 3600,
+          user: guardUser,
+        });
+      }
+      if (url.endsWith('/api/v1/flats')) {
+        return jsonResponse([
+          { id: 1, towerCode: 'A', flatNumber: '101', label: 'A-101' },
+          { id: 2, towerCode: 'B', flatNumber: '202', label: 'B-202' },
+        ]);
+      }
+      if (init?.method === 'POST' && url.endsWith('/api/v1/visitors')) {
+        const headers = new Headers(init.headers);
+        expect(headers.get('Idempotency-Key')).toBeTruthy();
+        const body = JSON.parse(String(init.body));
+        expect(body).toEqual({ flatId: 1, visitorName: 'Ravi Kumar', purpose: 'Delivery' });
+        return jsonResponse(pendingVisitor, 201);
+      }
+      return jsonResponse({
+        content: [expiredVisitor],
+        page: 0,
+        size: 20,
+        totalElements: 1,
+        totalPages: 1,
+      });
+    });
 
     render(<App />);
     fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'guard@example.test' } });
     fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'pass' } });
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
 
-    expect(await screen.findByText(/Access limited/i)).toBeInTheDocument();
-    expect(screen.getByText('GUARD')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /register visitor/i })).toBeInTheDocument();
+    expect(await screen.findByText(/call the resident/i)).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: 'A-101' })).toBeInTheDocument();
+    expect(lastWsOptions?.destinations).toEqual(['/topic/gates/1/visitors']);
 
-    fireEvent.click(screen.getByRole('button', { name: /sign out/i }));
-    expect(screen.getByRole('heading', { name: /sign in/i })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/visitor name/i), { target: { value: 'Ravi Kumar' } });
+    fireEvent.change(screen.getByLabelText(/purpose/i), { target: { value: 'Delivery' } });
+    fireEvent.change(screen.getByLabelText(/^flat$/i), { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: /register visitor/i }));
+
+    expect(await screen.findByText('Ravi Kumar')).toBeInTheDocument();
+    expect(screen.getByText('Waiting')).toBeInTheDocument();
+
+    // Live WebSocket approval updates GuardView immediately
+    act(() => {
+      lastWsOptions?.onEvent({
+        eventId: 'evt-1',
+        eventType: 'visitor.approved',
+        version: 1,
+        occurredAt: new Date().toISOString(),
+        payload: {
+          ...pendingVisitor,
+          status: 'APPROVED',
+          decidedAt: new Date().toISOString(),
+          version: 1,
+        },
+      });
+    });
+
+    expect(await screen.findByText('Approved')).toBeInTheDocument();
+  });
+
+  it('shows live visitor banner for resident, supports Approve, and handles 409 conflict', async () => {
+    const pendingVisitor = {
+      id: 201,
+      communityId: 1,
+      flatId: 1,
+      flatLabel: 'A-101',
+      visitorName: 'Asha Courier',
+      purpose: 'Delivery',
+      status: 'PENDING' as const,
+      expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      decidedAt: null,
+      expiredAt: null,
+      actionHint: null,
+      version: 0,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    let patchCalls = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/auth/login')) {
+        return jsonResponse({
+          accessToken: 'jwt-res',
+          tokenType: 'Bearer',
+          expiresInSeconds: 3600,
+          user: residentUser,
+        });
+      }
+      if (url.includes('/api/v1/complaints')) {
+        return jsonResponse({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 });
+      }
+      if (init?.method === 'PATCH' && url.endsWith('/api/v1/visitors/201/decision')) {
+        patchCalls++;
+        if (patchCalls === 1) {
+          return jsonResponse(
+            {
+              timestamp: new Date().toISOString(),
+              status: 409,
+              error: 'VISITOR_ALREADY_DECIDED',
+              message: 'This visitor request has already been decided.',
+              path: '/api/v1/visitors/201/decision',
+              correlationId: 'c-1',
+            },
+            409
+          );
+        }
+        return jsonResponse({ ...pendingVisitor, status: 'APPROVED', version: 1 });
+      }
+      if (url.includes('/api/v1/visitors')) {
+        return jsonResponse({
+          content: patchCalls > 0 ? [{ ...pendingVisitor, status: 'APPROVED', version: 1 }] : [pendingVisitor],
+          page: 0,
+          size: 20,
+          totalElements: 1,
+          totalPages: 1,
+        });
+      }
+      return jsonResponse({});
+    });
+
+    render(<App />);
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'resident.a101@example.test' } });
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'pass' } });
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+
+    // Pending visitor banner appears even while Complaints tab is default
+    expect(await screen.findByText(/Asha Courier/)).toBeInTheDocument();
+    expect(lastWsOptions?.destinations).toEqual(['/topic/flats/1/visitors']);
+
+    fireEvent.click(screen.getByRole('button', { name: /^approve$/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/already been decided/i);
   });
 
   it('lets a multi-flat resident choose flat, category, and urgency and sends Idempotency-Key', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch');
-    fetchMock
-      .mockImplementationOnce(() =>
-        jsonResponse({
+    fetchMock.mockImplementation((input, init) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/auth/login')) {
+        return jsonResponse({
           accessToken: 'jwt-res',
           tokenType: 'Bearer',
           expiresInSeconds: 3600,
           user: { ...residentUser, flatIds: [1, 3], flatLabels: ['A-101', 'C-303'] },
-        })
-      )
-      .mockImplementationOnce(() =>
-        jsonResponse({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 })
-      )
-      .mockImplementationOnce((_url, init) => {
+        });
+      }
+      if (url.includes('/api/v1/visitors')) {
+        return jsonResponse({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 });
+      }
+      if (init?.method === 'POST' && url.endsWith('/api/v1/complaints')) {
         const headers = new Headers(init?.headers);
         expect(headers.get('Idempotency-Key')).toBeTruthy();
         const body = JSON.parse(String(init?.body));
@@ -188,7 +393,9 @@ describe('CommunityHub complaints slice', () => {
           },
           201
         );
-      });
+      }
+      return jsonResponse({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 });
+    });
 
     render(<App />);
     fireEvent.change(screen.getByLabelText(/email/i), {
@@ -216,18 +423,21 @@ describe('CommunityHub complaints slice', () => {
   });
 
   it('separates resident load error from submit validation error', async () => {
-    vi.spyOn(globalThis, 'fetch')
-      .mockImplementationOnce(() =>
-        jsonResponse({
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/auth/login')) {
+        return jsonResponse({
           accessToken: 'jwt-res',
           tokenType: 'Bearer',
           expiresInSeconds: 3600,
           user: residentUser,
-        })
-      )
-      .mockImplementationOnce(() =>
-        jsonResponse({ status: 500, error: 'INTERNAL_ERROR', message: 'List unavailable' }, 500)
-      );
+        });
+      }
+      if (url.includes('/api/v1/visitors')) {
+        return jsonResponse({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 });
+      }
+      return jsonResponse({ status: 500, error: 'INTERNAL_ERROR', message: 'List unavailable' }, 500);
+    });
 
     render(<App />);
     fireEvent.change(screen.getByLabelText(/email/i), {
