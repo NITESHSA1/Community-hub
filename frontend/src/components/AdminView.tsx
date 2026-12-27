@@ -17,9 +17,13 @@ import {
   type ComplaintStatus,
   type ComplaintSummaryDto,
   type ComplaintUrgency,
+  type NotificationEventEnvelope,
   type SummaryPeriod,
   type UserSummary,
 } from '../types';
+import { connectStompDestinations } from '../ws';
+import { AnnouncementsPanel } from './AnnouncementsPanel';
+import { NotificationBell } from './NotificationBell';
 
 interface AdminViewProps {
   token: string;
@@ -41,7 +45,12 @@ const SUMMARY_PERIODS: Array<{ value: SummaryPeriod; label: string }> = [
   { value: 'MONTH', label: 'This month' },
 ];
 
+type AdminTab = 'complaints' | 'announcements';
+
 export function AdminView({ token, user, onLogout }: AdminViewProps) {
+  const [activeTab, setActiveTab] = useState<AdminTab>('complaints');
+  const [incomingNotification, setIncomingNotification] = useState<NotificationEventEnvelope | null>(null);
+  const [reconnectSeq, setReconnectSeq] = useState(0);
   const [complaints, setComplaints] = useState<ComplaintDto[]>([]);
   const [drafts, setDrafts] = useState<Record<number, DraftEdit>>({});
   const [filterStatus, setFilterStatus] = useState<ComplaintStatus | ''>('');
@@ -94,6 +103,30 @@ export function AdminView({ token, user, onLogout }: AdminViewProps) {
       controller.abort();
     };
   }, [token, summaryPeriod, summaryRefreshKey]);
+
+  useEffect(() => {
+    const disconnect = connectStompDestinations({
+      token,
+      onReconnect: () => setReconnectSeq((s) => s + 1),
+      onAuthError: onLogout,
+      subscriptions: [
+        {
+          destination: `/topic/users/${user.id}/notifications`,
+          onMessage: (body) => {
+            try {
+              const parsed = JSON.parse(body) as NotificationEventEnvelope;
+              if (parsed && parsed.notification && typeof parsed.notification.id === 'number') {
+                setIncomingNotification(parsed);
+              }
+            } catch {
+              // ignore malformed frames; REST remains source of truth
+            }
+          },
+        },
+      ],
+    });
+    return () => disconnect();
+  }, [token, user.id]);
 
   async function load(
     status: ComplaintStatus | '',
@@ -220,17 +253,54 @@ export function AdminView({ token, user, onLogout }: AdminViewProps) {
             </p>
             <h1 className="truncate text-lg font-bold text-slate-900">{user.fullName}</h1>
           </div>
-          <button
-            type="button"
-            onClick={onLogout}
-            className="min-h-[44px] rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-100"
-          >
-            Sign out
-          </button>
+          <div className="flex items-center gap-2">
+            <NotificationBell
+              token={token}
+              onAuthError={onLogout}
+              incomingEvent={incomingNotification}
+              reconnectSeq={reconnectSeq}
+            />
+            <button
+              type="button"
+              onClick={onLogout}
+              className="min-h-[44px] rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-100"
+            >
+              Sign out
+            </button>
+          </div>
         </div>
       </header>
 
       <main className="mx-auto max-w-5xl space-y-5 px-4 py-6">
+        <nav aria-label="Admin sections" className="flex gap-2 border-b border-slate-200">
+          <button
+            type="button"
+            onClick={() => setActiveTab('complaints')}
+            className={`min-h-[44px] border-b-2 px-4 text-sm font-semibold ${
+              activeTab === 'complaints'
+                ? 'border-teal-700 text-teal-800'
+                : 'border-transparent text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Complaints
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('announcements')}
+            className={`min-h-[44px] border-b-2 px-4 text-sm font-semibold ${
+              activeTab === 'announcements'
+                ? 'border-teal-700 text-teal-800'
+                : 'border-transparent text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Announcements
+          </button>
+        </nav>
+
+        {activeTab === 'announcements' ? (
+          <AnnouncementsPanel token={token} canPost onAuthError={onLogout} />
+        ) : (
+          <>
         <section
           aria-label="Complaints summary"
           className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
@@ -626,6 +696,8 @@ export function AdminView({ token, user, onLogout }: AdminViewProps) {
               Next
             </button>
           </nav>
+        )}
+          </>
         )}
       </main>
     </div>

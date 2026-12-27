@@ -4,6 +4,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -19,6 +20,37 @@ public interface ComplaintRepository extends JpaRepository<ComplaintEntity, Long
     Optional<ComplaintEntity> findDetailedByIdAndCommunityId(
             @Param("id") Long id,
             @Param("communityId") Long communityId
+    );
+
+    @EntityGraph(attributePaths = {"community", "flat", "createdBy"})
+    @Query("SELECT c FROM ComplaintEntity c WHERE c.id = :id")
+    Optional<ComplaintEntity> findDetailedById(@Param("id") Long id);
+
+    @Query("""
+            SELECT c.id FROM ComplaintEntity c
+            WHERE c.status IN :openStatuses
+              AND c.overdueRemindedAt IS NULL
+              AND c.createdAt <= :cutoff
+            ORDER BY c.createdAt ASC, c.id ASC
+            """)
+    List<Long> findOverdueOpenIds(
+            @Param("openStatuses") Collection<ComplaintStatus> openStatuses,
+            @Param("cutoff") Instant cutoff,
+            Pageable pageable
+    );
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            UPDATE ComplaintEntity c
+            SET c.overdueRemindedAt = :now
+            WHERE c.id = :id
+              AND c.overdueRemindedAt IS NULL
+              AND c.status IN :openStatuses
+            """)
+    int markOverdueRemindedIfUnset(
+            @Param("id") Long id,
+            @Param("openStatuses") Collection<ComplaintStatus> openStatuses,
+            @Param("now") Instant now
     );
 
     @EntityGraph(attributePaths = {"community", "flat", "createdBy"})

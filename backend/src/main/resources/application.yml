@@ -42,3 +42,7 @@ app:
     approval-timeout-seconds: ${VISITOR_APPROVAL_TIMEOUT_SECONDS:300}
     expiry-poll-ms: ${VISITOR_EXPIRY_POLL_MS:5000}
     expiry-scheduler-enabled: ${VISITOR_EXPIRY_SCHEDULER_ENABLED:true}
+  complaint:
+    overdue-hours: ${COMPLAINT_OVERDUE_HOURS:24}
+    reminder-poll-ms: ${COMPLAINT_REMINDER_POLL_MS:60000}
+    reminder-scheduler-enabled: ${COMPLAINT_REMINDER_SCHEDULER_ENABLED:true}

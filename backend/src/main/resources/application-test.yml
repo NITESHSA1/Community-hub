@@ -35,3 +35,7 @@ app:
     approval-timeout-seconds: 300
     expiry-poll-ms: 5000
     expiry-scheduler-enabled: false
+  complaint:
+    overdue-hours: 24
+    reminder-poll-ms: 60000
+    reminder-scheduler-enabled: false

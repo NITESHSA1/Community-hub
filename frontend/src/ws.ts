@@ -13,18 +13,22 @@ export function buildWsUrl(apiBaseUrl: string): string {
   return `${wsBase}/ws`;
 }
 
-export interface VisitorStreamOptions {
+export interface StompSubscription {
+  destination: string;
+  onMessage: (body: string) => void;
+}
+
+export interface StompStreamOptions {
   token: string;
-  destinations: string[];
-  onEvent: (event: VisitorEventEnvelope) => void;
+  subscriptions: StompSubscription[];
   onStatusChange?: (status: WsConnectionStatus) => void;
   onReconnect?: () => void;
   onAuthError?: () => void;
 }
 
-export function connectVisitorStream(options: VisitorStreamOptions): () => void {
-  const { token, destinations, onEvent, onStatusChange, onReconnect, onAuthError } = options;
-  if (!token || destinations.length === 0) {
+export function connectStompDestinations(options: StompStreamOptions): () => void {
+  const { token, subscriptions, onStatusChange, onReconnect, onAuthError } = options;
+  if (!token || subscriptions.length === 0) {
     return () => {};
   }
 
@@ -49,16 +53,9 @@ export function connectVisitorStream(options: VisitorStreamOptions): () => void 
       }
       hasConnectedOnce = true;
 
-      for (const destination of destinations) {
-        client.subscribe(destination, (frame) => {
-          try {
-            const parsed = JSON.parse(frame.body) as VisitorEventEnvelope;
-            if (parsed && parsed.payload && typeof parsed.payload.id === 'number') {
-              onEvent(parsed);
-            }
-          } catch {
-            // ignore malformed frames; REST remains source of truth
-          }
+      for (const sub of subscriptions) {
+        client.subscribe(sub.destination, (frame) => {
+          sub.onMessage(frame.body);
         });
       }
     },
@@ -90,4 +87,36 @@ export function connectVisitorStream(options: VisitorStreamOptions): () => void 
     disposed = true;
     void client.deactivate();
   };
+}
+
+export interface VisitorStreamOptions {
+  token: string;
+  destinations: string[];
+  onEvent: (event: VisitorEventEnvelope) => void;
+  onStatusChange?: (status: WsConnectionStatus) => void;
+  onReconnect?: () => void;
+  onAuthError?: () => void;
+}
+
+export function connectVisitorStream(options: VisitorStreamOptions): () => void {
+  const { token, destinations, onEvent, onStatusChange, onReconnect, onAuthError } = options;
+  return connectStompDestinations({
+    token,
+    onStatusChange,
+    onReconnect,
+    onAuthError,
+    subscriptions: destinations.map((destination) => ({
+      destination,
+      onMessage: (body) => {
+        try {
+          const parsed = JSON.parse(body) as VisitorEventEnvelope;
+          if (parsed && parsed.payload && typeof parsed.payload.id === 'number') {
+            onEvent(parsed);
+          }
+        } catch {
+          // ignore malformed frames; REST remains source of truth
+        }
+      },
+    })),
+  });
 }

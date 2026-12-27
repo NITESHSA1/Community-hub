@@ -10,10 +10,33 @@ let lastWsOptions: {
   onStatusChange?: (status: 'connecting' | 'connected' | 'reconnecting') => void;
 } | null = null;
 
+let lastSubscriptions: Array<{ destination: string; onMessage: (body: string) => void }> = [];
+
 vi.mock('./ws', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./ws')>().catch(() => ({}));
   return {
     ...actual,
+    connectStompDestinations: (opts: {
+      token: string;
+      subscriptions: Array<{ destination: string; onMessage: (body: string) => void }>;
+      onStatusChange?: (status: 'connecting' | 'connected' | 'reconnecting') => void;
+    }) => {
+      lastSubscriptions = opts.subscriptions;
+      lastWsOptions = {
+        token: opts.token,
+        destinations: opts.subscriptions.map((s) => s.destination),
+        onStatusChange: opts.onStatusChange,
+        onEvent: (event: VisitorEventEnvelope) => {
+          for (const sub of opts.subscriptions) {
+            if (sub.destination.endsWith('/visitors')) {
+              sub.onMessage(JSON.stringify(event));
+            }
+          }
+        },
+      };
+      opts.onStatusChange?.('connected');
+      return () => {};
+    },
     connectVisitorStream: (opts: NonNullable<typeof lastWsOptions>) => {
       lastWsOptions = opts;
       opts.onStatusChange?.('connected');
@@ -88,6 +111,7 @@ describe('CommunityHub complaints slice', () => {
     sessionStorage.clear();
     vi.restoreAllMocks();
     lastWsOptions = null;
+    lastSubscriptions = [];
   });
 
   it('validates login fields client-side and shows server error on invalid credentials', async () => {
@@ -247,7 +271,10 @@ describe('CommunityHub complaints slice', () => {
     expect(await screen.findByRole('heading', { name: /register visitor/i })).toBeInTheDocument();
     expect(await screen.findByText(/call the resident/i)).toBeInTheDocument();
     expect(await screen.findByRole('option', { name: 'A-101' })).toBeInTheDocument();
-    expect(lastWsOptions?.destinations).toEqual(['/topic/gates/1/visitors']);
+    expect(lastWsOptions?.destinations).toEqual([
+      '/topic/gates/1/visitors',
+      '/topic/users/4/notifications',
+    ]);
 
     fireEvent.change(screen.getByLabelText(/visitor name/i), { target: { value: 'Ravi Kumar' } });
     fireEvent.change(screen.getByLabelText(/purpose/i), { target: { value: 'Delivery' } });
@@ -344,7 +371,10 @@ describe('CommunityHub complaints slice', () => {
 
     // Pending visitor banner appears even while Complaints tab is default
     expect(await screen.findByText(/Asha Courier/)).toBeInTheDocument();
-    expect(lastWsOptions?.destinations).toEqual(['/topic/flats/1/visitors']);
+    expect(lastWsOptions?.destinations).toEqual([
+      '/topic/flats/1/visitors',
+      '/topic/users/2/notifications',
+    ]);
 
     fireEvent.click(screen.getByRole('button', { name: /^approve$/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/already been decided/i);
@@ -623,5 +653,232 @@ describe('CommunityHub complaints slice', () => {
     await waitFor(() => {
       expect(screen.getByRole('status')).toHaveTextContent('Updated complaint #21.');
     });
+  });
+
+  it('shows notification unread count, updates live over WS, marks read and marks all read', async () => {
+    let unread = 2;
+    const notifications = [
+      {
+        id: 10,
+        type: 'COMPLAINT_CREATED' as const,
+        title: 'New complaint: Tap leaking',
+        message: 'Flat A-101 (HIGH, PLUMBING)',
+        referenceType: 'COMPLAINT' as const,
+        referenceId: 50,
+        read: false,
+        readAt: null as string | null,
+        createdAt: new Date().toISOString(),
+      },
+      {
+        id: 11,
+        type: 'COMPLAINT_OVERDUE_REMINDER' as const,
+        title: 'Reminder: Complaint open over 24 hours',
+        message: 'Lobby light - Flat B-202 (LOW, ELECTRICAL)',
+        referenceType: 'COMPLAINT' as const,
+        referenceId: 51,
+        read: false,
+        readAt: null as string | null,
+        createdAt: new Date().toISOString(),
+      },
+    ];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/auth/login')) {
+        return jsonResponse({
+          accessToken: 'jwt-adm',
+          tokenType: 'Bearer',
+          expiresInSeconds: 3600,
+          user: adminUser,
+        });
+      }
+      if (url.endsWith('/api/v1/notifications/unread-count')) {
+        return jsonResponse({ unreadCount: unread });
+      }
+      if (url.includes('/api/v1/notifications?')) {
+        return jsonResponse({
+          content: notifications,
+          page: 0,
+          size: 20,
+          totalElements: notifications.length,
+          totalPages: 1,
+        });
+      }
+      if (init?.method === 'PATCH' && url.endsWith('/api/v1/notifications/10/read')) {
+        unread = 1;
+        notifications[0] = { ...notifications[0], read: true, readAt: new Date().toISOString() };
+        return jsonResponse(notifications[0]);
+      }
+      if (init?.method === 'POST' && url.endsWith('/api/v1/notifications/read-all')) {
+        unread = 0;
+        notifications[1] = { ...notifications[1], read: true, readAt: new Date().toISOString() };
+        return jsonResponse({ markedReadCount: 1, unreadCount: 0 });
+      }
+      if (url.includes('/api/v1/complaints/summary')) {
+        return jsonResponse(summaryPayload('TODAY', 0, []));
+      }
+      return jsonResponse({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 });
+    });
+
+    render(<App />);
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'admin@example.test' } });
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'pass' } });
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+
+    const bell = await screen.findByRole('button', { name: /notifications, 2 unread/i });
+    fireEvent.click(bell);
+
+    expect(await screen.findByText('New complaint: Tap leaking')).toBeInTheDocument();
+    expect(screen.getByText('Reminder: Complaint open over 24 hours')).toBeInTheDocument();
+
+    // Mark first item read
+    const markButtons = screen.getAllByRole('button', { name: /^mark read$/i });
+    fireEvent.click(markButtons[0]);
+    expect(await screen.findByRole('button', { name: /notifications, 1 unread/i })).toBeInTheDocument();
+
+    // Mark all remaining read
+    fireEvent.click(screen.getByRole('button', { name: /mark all read/i }));
+    expect(await screen.findByRole('button', { name: /^notifications$/i })).toBeInTheDocument();
+
+    // Live WS notification pushes unread count up immediately
+    act(() => {
+      const nSub = lastSubscriptions.find((s) => s.destination === '/topic/users/1/notifications');
+      expect(nSub).toBeDefined();
+      nSub?.onMessage(
+        JSON.stringify({
+          eventId: 'ntf-live-1',
+          eventType: 'notification.created',
+          version: 1,
+          occurredAt: new Date().toISOString(),
+          unreadCount: 1,
+          notification: {
+            id: 12,
+            type: 'COMPLAINT_CREATED',
+            title: 'Live complaint alert',
+            message: 'Flat A-101 (HIGH, PLUMBING)',
+            referenceType: 'COMPLAINT',
+            referenceId: 52,
+            read: false,
+            readAt: null,
+            createdAt: new Date().toISOString(),
+          },
+        })
+      );
+    });
+    expect(await screen.findByRole('button', { name: /notifications, 1 unread/i })).toBeInTheDocument();
+    expect(screen.getByText('Live complaint alert')).toBeInTheDocument();
+  });
+
+  it('lets admin post announcements and shows read-only XSS-safe feed to resident and guard', async () => {
+    const xssBody = '<script>alert(1)</script> Water off from 9 AM.';
+    const announcements = [
+      {
+        id: 1,
+        communityId: 1,
+        title: 'Water tank cleaning',
+        body: xssBody,
+        category: 'EMERGENCY' as const,
+        postedByName: 'Demo Admin',
+        createdAt: new Date().toISOString(),
+      },
+    ];
+
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/auth/login')) {
+        const body = JSON.parse(String(init?.body));
+        const user =
+          body.email === 'admin@example.test'
+            ? adminUser
+            : body.email === 'guard@example.test'
+              ? { ...residentUser, id: 4, role: 'GUARD' as const, flatIds: [], flatLabels: [] }
+              : residentUser;
+        return jsonResponse({
+          accessToken: `jwt-${user.role}`,
+          tokenType: 'Bearer',
+          expiresInSeconds: 3600,
+          user,
+        });
+      }
+      if (url.endsWith('/api/v1/notifications/unread-count')) {
+        return jsonResponse({ unreadCount: 0 });
+      }
+      if (url.includes('/api/v1/complaints/summary')) {
+        return jsonResponse(summaryPayload('TODAY', 0, []));
+      }
+      if (url.endsWith('/api/v1/flats')) {
+        return jsonResponse([{ id: 1, towerCode: 'A', flatNumber: '101', label: 'A-101' }]);
+      }
+      if (init?.method === 'POST' && url.endsWith('/api/v1/announcements')) {
+        const headers = new Headers(init.headers);
+        expect(headers.get('Idempotency-Key')).toBeTruthy();
+        const body = JSON.parse(String(init.body));
+        const created = {
+          id: 2,
+          communityId: 1,
+          title: body.title,
+          body: body.body,
+          category: body.category,
+          postedByName: 'Demo Admin',
+          createdAt: new Date().toISOString(),
+        };
+        announcements.push(created);
+        return jsonResponse(created, 201);
+      }
+      if (url.includes('/api/v1/announcements')) {
+        return jsonResponse({
+          content: announcements,
+          page: 0,
+          size: 20,
+          totalElements: announcements.length,
+          totalPages: 1,
+        });
+      }
+      return jsonResponse({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 });
+    });
+
+    // Admin posts announcement
+    const { unmount } = render(<App />);
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'admin@example.test' } });
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'pass' } });
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+
+    fireEvent.click(await screen.findByRole('button', { name: /announcements/i }));
+    expect(await screen.findByRole('heading', { name: /post announcement/i })).toBeInTheDocument();
+    expect(await screen.findByText(xssBody)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/^title$/i), { target: { value: 'Society meeting' } });
+    fireEvent.change(screen.getByLabelText(/^category$/i), { target: { value: 'MEETING' } });
+    fireEvent.change(screen.getByLabelText(/^message$/i), { target: { value: 'Sunday at 6 PM.' } });
+    fireEvent.click(screen.getByRole('button', { name: /post announcement/i }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Announcement posted: Society meeting');
+    expect(await screen.findByText('Society meeting')).toBeInTheDocument();
+    unmount();
+    sessionStorage.clear();
+
+    // Resident reads announcements without post form
+    const resRender = render(<App />);
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'resident.a101@example.test' } });
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'pass' } });
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+
+    fireEvent.click(await screen.findByRole('button', { name: /announcements/i }));
+    expect(await screen.findByText('Water tank cleaning')).toBeInTheDocument();
+    expect(screen.getByText(xssBody)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /post announcement/i })).not.toBeInTheDocument();
+    resRender.unmount();
+    sessionStorage.clear();
+
+    // Guard reads announcements without post form
+    render(<App />);
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'guard@example.test' } });
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'pass' } });
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+
+    fireEvent.click(await screen.findByRole('button', { name: /announcements/i }));
+    expect(await screen.findByText('Society meeting')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /post announcement/i })).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalled();
   });
 });

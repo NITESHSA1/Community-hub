@@ -15,12 +15,15 @@ import {
   type ComplaintCategory,
   type ComplaintDto,
   type ComplaintUrgency,
+  type NotificationEventEnvelope,
   type UserSummary,
   type VisitorDecision,
   type VisitorDto,
   type VisitorEventEnvelope,
 } from '../types';
-import { connectVisitorStream, type WsConnectionStatus } from '../ws';
+import { connectStompDestinations, type WsConnectionStatus } from '../ws';
+import { AnnouncementsPanel } from './AnnouncementsPanel';
+import { NotificationBell } from './NotificationBell';
 import { VisitorRequestCard } from './VisitorRequestsPanel';
 
 interface ResidentViewProps {
@@ -29,7 +32,7 @@ interface ResidentViewProps {
   onLogout: () => void;
 }
 
-type ResidentTab = 'complaints' | 'visitors';
+type ResidentTab = 'complaints' | 'visitors' | 'announcements';
 
 function mergeVisitor(list: VisitorDto[], incoming: VisitorDto): VisitorDto[] {
   const idx = list.findIndex((item) => item.id === incoming.id);
@@ -64,6 +67,8 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
   const [visitorNotice, setVisitorNotice] = useState<string | null>(null);
   const [visitorActionError, setVisitorActionError] = useState<string | null>(null);
   const [wsStatus, setWsStatus] = useState<WsConnectionStatus>('connecting');
+  const [incomingNotification, setIncomingNotification] = useState<NotificationEventEnvelope | null>(null);
+  const [reconnectSeq, setReconnectSeq] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const [selectedFlatId, setSelectedFlatId] = useState<number | undefined>(user.flatIds[0]);
@@ -133,47 +138,72 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
   }, [token, visitorPage]);
 
   useEffect(() => {
-    if (user.flatIds.length === 0) {
-      return;
-    }
     const handleFocus = () => {
       void loadVisitors(visitorPageRef.current);
     };
     window.addEventListener('focus', handleFocus);
 
-    const destinations = user.flatIds.map((id) => `/topic/flats/${id}/visitors`);
-    const disconnect = connectVisitorStream({
-      token,
-      destinations,
-      onStatusChange: setWsStatus,
-      onReconnect: () => void loadVisitors(visitorPageRef.current),
-      onAuthError: onLogout,
-      onEvent: (event: VisitorEventEnvelope) => {
-        const incoming = event.payload;
-        if (visitorPageRef.current === 0) {
-          setVisitors((prev) => {
-            const existed = prev.some((v) => v.id === incoming.id);
-            if (!existed) {
-              setVisitorTotalElements((count) => count + 1);
-            }
-            return mergeVisitor(prev, incoming);
-          });
-        } else {
-          setVisitors((prev) =>
-            prev.some((v) => v.id === incoming.id) ? mergeVisitor(prev, incoming) : prev
-          );
-        }
-        if (event.eventType === 'visitor.requested') {
-          setVisitorNotice(`Visitor waiting at gate: ${incoming.visitorName} (${incoming.flatLabel}).`);
+    const visitorSubscriptions = user.flatIds.map((id) => ({
+      destination: `/topic/flats/${id}/visitors`,
+      onMessage: (body: string) => {
+        try {
+          const event = JSON.parse(body) as VisitorEventEnvelope;
+          if (!event || !event.payload || typeof event.payload.id !== 'number') {
+            return;
+          }
+          const incoming = event.payload;
+          if (visitorPageRef.current === 0) {
+            setVisitors((prev) => {
+              const existed = prev.some((v) => v.id === incoming.id);
+              if (!existed) {
+                setVisitorTotalElements((count) => count + 1);
+              }
+              return mergeVisitor(prev, incoming);
+            });
+          } else {
+            setVisitors((prev) =>
+              prev.some((v) => v.id === incoming.id) ? mergeVisitor(prev, incoming) : prev
+            );
+          }
+          if (event.eventType === 'visitor.requested') {
+            setVisitorNotice(`Visitor waiting at gate: ${incoming.visitorName} (${incoming.flatLabel}).`);
+          }
+        } catch {
+          // ignore malformed frames; REST remains source of truth
         }
       },
+    }));
+
+    const notificationSubscription = {
+      destination: `/topic/users/${user.id}/notifications`,
+      onMessage: (body: string) => {
+        try {
+          const parsed = JSON.parse(body) as NotificationEventEnvelope;
+          if (parsed && parsed.notification && typeof parsed.notification.id === 'number') {
+            setIncomingNotification(parsed);
+          }
+        } catch {
+          // ignore malformed frames; REST remains source of truth
+        }
+      },
+    };
+
+    const disconnect = connectStompDestinations({
+      token,
+      subscriptions: [...visitorSubscriptions, notificationSubscription],
+      onStatusChange: setWsStatus,
+      onReconnect: () => {
+        setReconnectSeq((s) => s + 1);
+        void loadVisitors(visitorPageRef.current);
+      },
+      onAuthError: onLogout,
     });
 
     return () => {
       window.removeEventListener('focus', handleFocus);
       disconnect();
     };
-  }, [token, flatIdsKey]);
+  }, [token, user.id, flatIdsKey]);
 
   async function handleVisitorDecision(visitorId: number, decision: VisitorDecision) {
     setVisitorActionError(null);
@@ -344,6 +374,12 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
                 {wsLabel}
               </span>
             )}
+            <NotificationBell
+              token={token}
+              onAuthError={onLogout}
+              incomingEvent={incomingNotification}
+              reconnectSeq={reconnectSeq}
+            />
             <button
               type="button"
               onClick={onLogout}
@@ -419,9 +455,22 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
               </span>
             )}
           </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('announcements')}
+            className={`min-h-[44px] border-b-2 px-4 text-sm font-semibold ${
+              activeTab === 'announcements'
+                ? 'border-teal-700 text-teal-800'
+                : 'border-transparent text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Announcements
+          </button>
         </nav>
 
-        {activeTab === 'visitors' ? (
+        {activeTab === 'announcements' ? (
+          <AnnouncementsPanel token={token} canPost={false} onAuthError={onLogout} />
+        ) : activeTab === 'visitors' ? (
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-semibold text-slate-900">Visitor requests</h2>

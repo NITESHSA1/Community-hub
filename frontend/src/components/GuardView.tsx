@@ -12,17 +12,22 @@ import {
   visitorStatusBadgeClass,
   visitorStatusLabel,
   type FlatOption,
+  type NotificationEventEnvelope,
   type UserSummary,
   type VisitorDto,
   type VisitorEventEnvelope,
 } from '../types';
-import { connectVisitorStream, type WsConnectionStatus } from '../ws';
+import { connectStompDestinations, type WsConnectionStatus } from '../ws';
+import { AnnouncementsPanel } from './AnnouncementsPanel';
+import { NotificationBell } from './NotificationBell';
 
 interface GuardViewProps {
   token: string;
   user: UserSummary;
   onLogout: () => void;
 }
+
+type GuardTab = 'visitors' | 'announcements';
 
 const PURPOSE_PRESETS = ['Guest', 'Delivery', 'Cab'];
 
@@ -41,6 +46,9 @@ function mergeVisitor(list: VisitorDto[], incoming: VisitorDto): VisitorDto[] {
 }
 
 export function GuardView({ token, user, onLogout }: GuardViewProps) {
+  const [activeTab, setActiveTab] = useState<GuardTab>('visitors');
+  const [incomingNotification, setIncomingNotification] = useState<NotificationEventEnvelope | null>(null);
+  const [reconnectSeq, setReconnectSeq] = useState(0);
   const [flats, setFlats] = useState<FlatOption[]>([]);
   const [flatsError, setFlatsError] = useState<string | null>(null);
   const [visitors, setVisitors] = useState<VisitorDto[]>([]);
@@ -138,41 +146,69 @@ export function GuardView({ token, user, onLogout }: GuardViewProps) {
     };
     window.addEventListener('focus', handleFocus);
 
-    const disconnect = connectVisitorStream({
+    const disconnect = connectStompDestinations({
       token,
-      destinations: [`/topic/gates/${user.communityId}/visitors`],
-      onStatusChange: setWsStatus,
-      onReconnect: () => void loadVisitors(pageRef.current),
-      onAuthError: onLogout,
-      onEvent: (event: VisitorEventEnvelope) => {
-        const incoming = event.payload;
-        if (pageRef.current === 0) {
-          setVisitors((prev) => {
-            const existed = prev.some((v) => v.id === incoming.id);
-            if (!existed) {
-              setTotalElements((count) => count + 1);
+      subscriptions: [
+        {
+          destination: `/topic/gates/${user.communityId}/visitors`,
+          onMessage: (body) => {
+            try {
+              const event = JSON.parse(body) as VisitorEventEnvelope;
+              if (!event || !event.payload || typeof event.payload.id !== 'number') {
+                return;
+              }
+              const incoming = event.payload;
+              if (pageRef.current === 0) {
+                setVisitors((prev) => {
+                  const existed = prev.some((v) => v.id === incoming.id);
+                  if (!existed) {
+                    setTotalElements((count) => count + 1);
+                  }
+                  return mergeVisitor(prev, incoming);
+                });
+              } else {
+                setVisitors((prev) =>
+                  prev.some((v) => v.id === incoming.id) ? mergeVisitor(prev, incoming) : prev
+                );
+              }
+              if (event.eventType === 'visitor.timeout') {
+                setNoticeTone('alert');
+                setNotice(
+                  `No reply for ${incoming.visitorName} (${incoming.flatLabel}). Call the resident to confirm entry.`
+                );
+              }
+            } catch {
+              // ignore malformed frames; REST remains source of truth
             }
-            return mergeVisitor(prev, incoming);
-          });
-        } else {
-          setVisitors((prev) =>
-            prev.some((v) => v.id === incoming.id) ? mergeVisitor(prev, incoming) : prev
-          );
-        }
-        if (event.eventType === 'visitor.timeout') {
-          setNoticeTone('alert');
-          setNotice(
-            `No reply for ${incoming.visitorName} (${incoming.flatLabel}). Call the resident to confirm entry.`
-          );
-        }
+          },
+        },
+        {
+          destination: `/topic/users/${user.id}/notifications`,
+          onMessage: (body) => {
+            try {
+              const parsed = JSON.parse(body) as NotificationEventEnvelope;
+              if (parsed && parsed.notification && typeof parsed.notification.id === 'number') {
+                setIncomingNotification(parsed);
+              }
+            } catch {
+              // ignore malformed frames; REST remains source of truth
+            }
+          },
+        },
+      ],
+      onStatusChange: setWsStatus,
+      onReconnect: () => {
+        setReconnectSeq((s) => s + 1);
+        void loadVisitors(pageRef.current);
       },
+      onAuthError: onLogout,
     });
 
     return () => {
       window.removeEventListener('focus', handleFocus);
       disconnect();
     };
-  }, [token, user.communityId]);
+  }, [token, user.id, user.communityId]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -249,17 +285,54 @@ export function GuardView({ token, user, onLogout }: GuardViewProps) {
               </span>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onLogout}
-            className="min-h-[44px] rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-100"
-          >
-            Sign out
-          </button>
+          <div className="flex items-center gap-2">
+            <NotificationBell
+              token={token}
+              onAuthError={onLogout}
+              incomingEvent={incomingNotification}
+              reconnectSeq={reconnectSeq}
+            />
+            <button
+              type="button"
+              onClick={onLogout}
+              className="min-h-[44px] rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-100"
+            >
+              Sign out
+            </button>
+          </div>
         </div>
       </header>
 
       <main className="mx-auto max-w-3xl space-y-6 px-4 py-6">
+        <nav aria-label="Guard sections" className="flex gap-2 border-b border-slate-200">
+          <button
+            type="button"
+            onClick={() => setActiveTab('visitors')}
+            className={`min-h-[44px] border-b-2 px-4 text-sm font-semibold ${
+              activeTab === 'visitors'
+                ? 'border-teal-700 text-teal-800'
+                : 'border-transparent text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Visitors
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('announcements')}
+            className={`min-h-[44px] border-b-2 px-4 text-sm font-semibold ${
+              activeTab === 'announcements'
+                ? 'border-teal-700 text-teal-800'
+                : 'border-transparent text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Announcements
+          </button>
+        </nav>
+
+        {activeTab === 'announcements' ? (
+          <AnnouncementsPanel token={token} canPost={false} onAuthError={onLogout} />
+        ) : (
+          <>
         <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="text-base font-semibold text-slate-900">Register visitor</h2>
           <p className="mt-1 text-sm text-slate-600">
@@ -464,6 +537,8 @@ export function GuardView({ token, user, onLogout }: GuardViewProps) {
             </nav>
           )}
         </section>
+          </>
+        )}
       </main>
     </div>
   );
