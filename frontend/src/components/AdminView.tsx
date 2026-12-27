@@ -1,12 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, DEFAULT_PAGE_SIZE, listComplaints, updateComplaint } from '../api';
+import {
+  ApiError,
+  DEFAULT_PAGE_SIZE,
+  fetchComplaintSummary,
+  listComplaints,
+  updateComplaint,
+} from '../api';
 import {
   COMPLAINT_CATEGORIES,
   COMPLAINT_STATUSES,
+  COMPLAINT_URGENCIES,
   allowedNextStatuses,
+  urgencyBadgeClass,
   type ComplaintCategory,
   type ComplaintDto,
   type ComplaintStatus,
+  type ComplaintSummaryDto,
+  type ComplaintUrgency,
+  type SummaryPeriod,
   type UserSummary,
 } from '../types';
 
@@ -18,16 +29,24 @@ interface AdminViewProps {
 
 interface DraftEdit {
   category: ComplaintCategory;
+  urgency: ComplaintUrgency;
   status: ComplaintStatus;
   resolutionNotes: string;
   dirty: boolean;
 }
+
+const SUMMARY_PERIODS: Array<{ value: SummaryPeriod; label: string }> = [
+  { value: 'TODAY', label: 'Today' },
+  { value: 'WEEK', label: 'This week' },
+  { value: 'MONTH', label: 'This month' },
+];
 
 export function AdminView({ token, user, onLogout }: AdminViewProps) {
   const [complaints, setComplaints] = useState<ComplaintDto[]>([]);
   const [drafts, setDrafts] = useState<Record<number, DraftEdit>>({});
   const [filterStatus, setFilterStatus] = useState<ComplaintStatus | ''>('');
   const [filterCategory, setFilterCategory] = useState<ComplaintCategory | ''>('');
+  const [filterUrgency, setFilterUrgency] = useState<ComplaintUrgency | ''>('');
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [totalElements, setTotalElements] = useState(0);
@@ -37,11 +56,49 @@ export function AdminView({ token, user, onLogout }: AdminViewProps) {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
+  const [summaryPeriod, setSummaryPeriod] = useState<SummaryPeriod>('TODAY');
+  const [summary, setSummary] = useState<ComplaintSummaryDto | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(true);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
+  const [summaryRefreshKey, setSummaryRefreshKey] = useState(0);
+
   const requestSeqRef = useRef(0);
+  const summarySeqRef = useRef(0);
+
+  async function loadSummary(period: SummaryPeriod, signal?: AbortSignal) {
+    const seq = ++summarySeqRef.current;
+    setSummaryLoading(true);
+    setSummaryError(null);
+    try {
+      const result = await fetchComplaintSummary(token, period, signal);
+      if (signal?.aborted || seq !== summarySeqRef.current) return;
+      setSummary(result);
+    } catch (err) {
+      if (signal?.aborted || seq !== summarySeqRef.current) return;
+      if (err instanceof ApiError && err.status === 401) {
+        onLogout();
+        return;
+      }
+      setSummaryError(err instanceof ApiError ? err.message : 'Could not load summary.');
+    } finally {
+      if (!signal?.aborted && seq === summarySeqRef.current) {
+        setSummaryLoading(false);
+      }
+    }
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadSummary(summaryPeriod, controller.signal);
+    return () => {
+      controller.abort();
+    };
+  }, [token, summaryPeriod, summaryRefreshKey]);
 
   async function load(
     status: ComplaintStatus | '',
     category: ComplaintCategory | '',
+    urgency: ComplaintUrgency | '',
     targetPage: number,
     signal?: AbortSignal
   ) {
@@ -51,7 +108,7 @@ export function AdminView({ token, user, onLogout }: AdminViewProps) {
     try {
       const result = await listComplaints(
         token,
-        { status, category, page: targetPage, size: DEFAULT_PAGE_SIZE },
+        { status, category, urgency, page: targetPage, size: DEFAULT_PAGE_SIZE },
         signal
       );
       if (signal?.aborted || seq !== requestSeqRef.current) return;
@@ -66,6 +123,7 @@ export function AdminView({ token, user, onLogout }: AdminViewProps) {
           if (!next[c.id]?.dirty) {
             next[c.id] = {
               category: c.category,
+              urgency: c.urgency,
               status: c.status,
               resolutionNotes: c.resolutionNotes ?? '',
               dirty: false,
@@ -90,11 +148,11 @@ export function AdminView({ token, user, onLogout }: AdminViewProps) {
 
   useEffect(() => {
     const controller = new AbortController();
-    void load(filterStatus, filterCategory, page, controller.signal);
+    void load(filterStatus, filterCategory, filterUrgency, page, controller.signal);
     return () => {
       controller.abort();
     };
-  }, [token, filterStatus, filterCategory, page]);
+  }, [token, filterStatus, filterCategory, filterUrgency, page]);
 
   async function handleSave(complaint: ComplaintDto) {
     const draft = drafts[complaint.id];
@@ -112,11 +170,13 @@ export function AdminView({ token, user, onLogout }: AdminViewProps) {
     try {
       const payload: {
         category: ComplaintCategory;
+        urgency: ComplaintUrgency;
         status: ComplaintStatus;
         resolutionNotes?: string;
         version: number;
       } = {
         category: draft.category,
+        urgency: draft.urgency,
         status: draft.status,
         version: complaint.version,
       };
@@ -131,12 +191,14 @@ export function AdminView({ token, user, onLogout }: AdminViewProps) {
         ...prev,
         [complaint.id]: {
           category: updated.category,
+          urgency: updated.urgency,
           status: updated.status,
           resolutionNotes: updated.resolutionNotes ?? '',
           dirty: false,
         },
       }));
       setSavedNotice(`Updated complaint #${complaint.id}.`);
+      setSummaryRefreshKey((k) => k + 1);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         onLogout();
@@ -169,7 +231,131 @@ export function AdminView({ token, user, onLogout }: AdminViewProps) {
       </header>
 
       <main className="mx-auto max-w-5xl space-y-5 px-4 py-6">
-        <section className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-2">
+        <section
+          aria-label="Complaints summary"
+          className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">Summary</h2>
+              {summary && (
+                <p className="text-xs text-slate-500">
+                  {summary.totalCount} raised · {summary.openCount} currently open · {summary.timezone}
+                </p>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Summary period">
+              {SUMMARY_PERIODS.map((p) => {
+                const active = summaryPeriod === p.value;
+                return (
+                  <button
+                    key={p.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setSummaryPeriod(p.value)}
+                    className={`min-h-[40px] rounded-lg border px-3 text-sm font-medium ${
+                      active
+                        ? 'border-teal-700 bg-teal-700 text-white'
+                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {summaryError && (
+            <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+              {summaryError}
+            </div>
+          )}
+
+          {summaryLoading && !summary ? (
+            <p className="text-sm text-slate-500">Loading summary...</p>
+          ) : (
+            summary && (
+              <>
+                <div className="grid gap-4 md:grid-cols-3">
+                  <div className="rounded-lg border border-slate-100 bg-slate-50 p-3">
+                    <h3 className="text-xs font-semibold text-slate-700">By category</h3>
+                    <dl className="mt-2 space-y-1 text-xs">
+                      {Object.entries(summary.byCategory).map(([key, count]) => (
+                        <div key={key} className="flex items-center justify-between gap-2">
+                          <dt className="text-slate-600">{key}</dt>
+                          <dd className="font-semibold text-slate-900">{count}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+
+                  <div className="rounded-lg border border-slate-100 bg-slate-50 p-3">
+                    <h3 className="text-xs font-semibold text-slate-700">By status</h3>
+                    <dl className="mt-2 space-y-1 text-xs">
+                      {Object.entries(summary.byStatus).map(([key, count]) => (
+                        <div key={key} className="flex items-center justify-between gap-2">
+                          <dt className="text-slate-600">{key}</dt>
+                          <dd className="font-semibold text-slate-900">{count}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+
+                  <div className="rounded-lg border border-slate-100 bg-slate-50 p-3">
+                    <h3 className="text-xs font-semibold text-slate-700">By urgency</h3>
+                    <dl className="mt-2 space-y-1 text-xs">
+                      {Object.entries(summary.byUrgency).map(([key, count]) => (
+                        <div key={key} className="flex items-center justify-between gap-2">
+                          <dt className="text-slate-600">{key}</dt>
+                          <dd className="font-semibold text-slate-900">{count}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                </div>
+
+                <div className="border-t border-slate-100 pt-4">
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    Open issues ({summary.openCount})
+                  </h3>
+                  {summary.openIssues.length === 0 ? (
+                    <p className="mt-2 text-xs text-slate-500">No open issues.</p>
+                  ) : (
+                    <ul className="mt-2 divide-y divide-slate-100">
+                      {summary.openIssues.map((item) => (
+                        <li
+                          key={item.id}
+                          className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-medium text-teal-700">#{item.id}</span>{' '}
+                            <span className="font-semibold text-slate-900">{item.title}</span>{' '}
+                            <span className="text-slate-500">
+                              · Flat {item.flatLabel} · {item.category}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            <span
+                              className={`rounded-full px-2 py-0.5 font-medium ${urgencyBadgeClass(item.urgency)}`}
+                            >
+                              {item.urgency}
+                            </span>
+                            <span className="rounded-full bg-amber-50 px-2 py-0.5 font-medium text-amber-800">
+                              {item.status}
+                            </span>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </>
+            )
+          )}
+        </section>
+
+        <section className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-3">
           <div>
             <label htmlFor="filter-status" className="block text-xs font-medium text-slate-600">
               Filter by status
@@ -212,6 +398,27 @@ export function AdminView({ token, user, onLogout }: AdminViewProps) {
               ))}
             </select>
           </div>
+          <div>
+            <label htmlFor="filter-urgency" className="block text-xs font-medium text-slate-600">
+              Filter by urgency
+            </label>
+            <select
+              id="filter-urgency"
+              value={filterUrgency}
+              onChange={(e) => {
+                setFilterUrgency(e.target.value as ComplaintUrgency | '');
+                setPage(0);
+              }}
+              className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900"
+            >
+              <option value="">All urgencies</option>
+              {COMPLAINT_URGENCIES.map((u) => (
+                <option key={u} value={u}>
+                  {u}
+                </option>
+              ))}
+            </select>
+          </div>
         </section>
 
         {loadError && (
@@ -243,6 +450,7 @@ export function AdminView({ token, user, onLogout }: AdminViewProps) {
               {complaints.map((c) => {
                 const draft = drafts[c.id] ?? {
                   category: c.category,
+                  urgency: c.urgency,
                   status: c.status,
                   resolutionNotes: c.resolutionNotes ?? '',
                   dirty: false,
@@ -270,7 +478,7 @@ export function AdminView({ token, user, onLogout }: AdminViewProps) {
                     </div>
                     {c.description && <p className="mt-2 text-sm text-slate-700">{c.description}</p>}
 
-                    <div className="mt-4 grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
+                    <div className="mt-4 grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-3">
                       <div>
                         <label htmlFor={`cat-${c.id}`} className="block text-xs font-medium text-slate-600">
                           Category
@@ -293,6 +501,32 @@ export function AdminView({ token, user, onLogout }: AdminViewProps) {
                           {categoryOptions.map((cat) => (
                             <option key={cat} value={cat}>
                               {cat}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor={`urg-${c.id}`} className="block text-xs font-medium text-slate-600">
+                          Urgency
+                        </label>
+                        <select
+                          id={`urg-${c.id}`}
+                          value={draft.urgency}
+                          onChange={(e) =>
+                            setDrafts((prev) => ({
+                              ...prev,
+                              [c.id]: {
+                                ...draft,
+                                urgency: e.target.value as ComplaintUrgency,
+                                dirty: true,
+                              },
+                            }))
+                          }
+                          className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                        >
+                          {COMPLAINT_URGENCIES.map((u) => (
+                            <option key={u} value={u}>
+                              {u}
                             </option>
                           ))}
                         </select>
@@ -323,7 +557,7 @@ export function AdminView({ token, user, onLogout }: AdminViewProps) {
                           ))}
                         </select>
                       </div>
-                      <div className="sm:col-span-2">
+                      <div className="sm:col-span-3">
                         <div className="flex items-center justify-between">
                           <label htmlFor={`notes-${c.id}`} className="block text-xs font-medium text-slate-600">
                             Resolution notes

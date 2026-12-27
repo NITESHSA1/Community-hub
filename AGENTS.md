@@ -3,8 +3,8 @@
 - **Product:** apartment community management platform.
 - **Developer:** solo developer (keep workflows lightweight and reviewable).
 - **Roles:** `ADMIN`, `RESIDENT`, `GUARD`, `STAFF`, `COMMITTEE`.
-- **Stack:** React + Vite + TypeScript + Tailwind; Java 21 + Spring Boot (modular monolith, package by feature); MySQL 8 with Flyway; Python FastAPI + scikit-learn in `ml/`.
-- **Layout:** `frontend/` `backend/` `ml/` `docs/` `scripts/`
+- **Stack:** React + Vite + TypeScript + Tailwind; Java 21 + Spring Boot (modular monolith, package by feature); MySQL 8 with Flyway.
+- **Layout:** `frontend/` `backend/` `docs/` `scripts/`
 
 ## Runtime & Environment
 
@@ -39,7 +39,7 @@ If a skill references another skill or agent that is not installed, continue wit
 | Interactive browser/Playwright checks on the running web app | `webapp-testing` |
 | Security-focused review of a diff, commit, or PR | `differential-review` |
 | Reviewing API design, defaults, auth/config schemas, or footguns | `sharp-edges` |
-| Auditing npm or Python dependencies (Maven/Java is unsupported) | `supply-chain-risk-auditor` |
+| Auditing npm dependencies (Maven/Java is unsupported) | `supply-chain-risk-auditor` |
 | Running static security scans with Semgrep (requires `semgrep`, `bash`, `jq`) | `semgrep` |
 | Verifying whether a specific security finding is real or a false positive | `fp-check` |
 

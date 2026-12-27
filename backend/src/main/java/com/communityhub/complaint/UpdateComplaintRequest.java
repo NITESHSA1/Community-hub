@@ -9,6 +9,9 @@ public record UpdateComplaintRequest(
         @NotNull(message = "category is required")
         ComplaintCategory category,
 
+        @NotNull(message = "urgency is required")
+        ComplaintUrgency urgency,
+
         @NotNull(message = "status is required")
         ComplaintStatus status,
 

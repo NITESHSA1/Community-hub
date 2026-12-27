@@ -6,7 +6,15 @@ import {
   generateIdempotencyKey,
   listComplaints,
 } from '../api';
-import type { ComplaintDto, UserSummary } from '../types';
+import {
+  COMPLAINT_URGENCIES,
+  RESIDENT_COMPLAINT_CATEGORIES,
+  urgencyBadgeClass,
+  type ComplaintCategory,
+  type ComplaintDto,
+  type ComplaintUrgency,
+  type UserSummary,
+} from '../types';
 
 interface ResidentViewProps {
   token: string;
@@ -25,6 +33,8 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
   const [selectedFlatId, setSelectedFlatId] = useState<number | undefined>(user.flatIds[0]);
   const [title, setTitle] = useState('');
   const [locationZone, setLocationZone] = useState('');
+  const [category, setCategory] = useState<ComplaintCategory | ''>('');
+  const [urgency, setUrgency] = useState<ComplaintUrgency>('MEDIUM');
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -85,8 +95,8 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
     const trimmedLocation = locationZone.trim();
     const trimmedDescription = description.trim();
 
-    if (!trimmedTitle || !trimmedLocation) {
-      setSubmitError('Title and location are required.');
+    if (!trimmedTitle || !trimmedLocation || !category) {
+      setSubmitError('Title, location, and category are required.');
       return;
     }
 
@@ -97,9 +107,18 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
 
     setSubmitting(true);
     try {
-      const payload: { flatId?: number; title: string; description?: string; locationZone: string } = {
+      const payload: {
+        flatId?: number;
+        title: string;
+        description?: string;
+        locationZone: string;
+        category: ComplaintCategory;
+        urgency: ComplaintUrgency;
+      } = {
         title: trimmedTitle,
         locationZone: trimmedLocation,
+        category,
+        urgency,
       };
       if (selectedFlatId !== undefined) {
         payload.flatId = selectedFlatId;
@@ -112,8 +131,10 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
       idempotencyKeyRef.current = generateIdempotencyKey();
       setTitle('');
       setLocationZone('');
+      setCategory('');
+      setUrgency('MEDIUM');
       setDescription('');
-      setNotice('Complaint submitted with category UNCATEGORISED.');
+      setNotice(`Complaint submitted (${created.category}, ${created.urgency} urgency).`);
       if (page === 0) {
         setComplaints((prev) =>
           prev.some((c) => c.id === created.id)
@@ -166,8 +187,7 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
         <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="text-base font-semibold text-slate-900">Submit a complaint</h2>
           <p className="mt-1 text-xs text-slate-500">
-            New complaints are saved as <span className="font-mono font-semibold">UNCATEGORISED</span>{' '}
-            until reviewed by an admin.
+            Choose the category and urgency that best describe this issue. An admin can adjust them later.
           </p>
 
           <form onSubmit={handleSubmit} className="mt-4 space-y-4" noValidate>
@@ -205,6 +225,47 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
                 className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-base text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100"
                 required
               />
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="cmp-category" className="block text-sm font-medium text-slate-700">
+                  Category
+                </label>
+                <select
+                  id="cmp-category"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value as ComplaintCategory | '')}
+                  className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-base text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100"
+                  required
+                >
+                  <option value="">Select a category</option>
+                  {RESIDENT_COMPLAINT_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="cmp-urgency" className="block text-sm font-medium text-slate-700">
+                  Urgency
+                </label>
+                <select
+                  id="cmp-urgency"
+                  value={urgency}
+                  onChange={(e) => setUrgency(e.target.value as ComplaintUrgency)}
+                  className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-base text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100"
+                  required
+                >
+                  {COMPLAINT_URGENCIES.map((u) => (
+                    <option key={u} value={u}>
+                      {u}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             <div>
@@ -280,36 +341,39 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
               No complaints submitted yet.
             </div>
           ) : (
-            <>
-              <ul className="space-y-3">
-                {complaints.map((c) => (
-                  <li key={c.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <h3 className="font-semibold text-slate-900">{c.title}</h3>
-                        <p className="text-xs text-slate-500">
-                          Flat {c.flatLabel} · {c.locationZone}
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-800">
-                          {c.category}
-                        </span>
-                        <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800">
-                          {c.status}
-                        </span>
-                      </div>
-                    </div>
-                    {c.description && <p className="mt-2 text-sm text-slate-700">{c.description}</p>}
-                    {c.resolutionNotes && (
-                      <p className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-700">
-                        <span className="font-semibold">Admin note:</span> {c.resolutionNotes}
+            <ul className="space-y-3">
+              {complaints.map((c) => (
+                <li key={c.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="font-semibold text-slate-900">{c.title}</h3>
+                      <p className="text-xs text-slate-500">
+                        Flat {c.flatLabel} · {c.locationZone}
                       </p>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-800">
+                        {c.category}
+                      </span>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${urgencyBadgeClass(c.urgency)}`}
+                      >
+                        {c.urgency}
+                      </span>
+                      <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800">
+                        {c.status}
+                      </span>
+                    </div>
+                  </div>
+                  {c.description && <p className="mt-2 text-sm text-slate-700">{c.description}</p>}
+                  {c.resolutionNotes && (
+                    <p className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                      <span className="font-semibold">Admin note:</span> {c.resolutionNotes}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
           )}
 
           {!loading && totalPages > 1 && (

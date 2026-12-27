@@ -3,8 +3,11 @@ import type {
   ComplaintCategory,
   ComplaintDto,
   ComplaintStatus,
+  ComplaintSummaryDto,
+  ComplaintUrgency,
   LoginResponse,
   PageResponse,
+  SummaryPeriod,
   UserSummary,
 } from './types';
 
@@ -80,6 +83,7 @@ export function listComplaints(
   filters: {
     status?: ComplaintStatus | '';
     category?: ComplaintCategory | '';
+    urgency?: ComplaintUrgency | '';
     page?: number;
     size?: number;
   } = {},
@@ -91,6 +95,7 @@ export function listComplaints(
   });
   if (filters.status) params.set('status', filters.status);
   if (filters.category) params.set('category', filters.category);
+  if (filters.urgency) params.set('urgency', filters.urgency);
   return request<PageResponse<ComplaintDto>>(
     `/api/v1/complaints?${params.toString()}`,
     { signal },
@@ -98,9 +103,29 @@ export function listComplaints(
   );
 }
 
+export function fetchComplaintSummary(
+  token: string,
+  period: SummaryPeriod,
+  signal?: AbortSignal
+): Promise<ComplaintSummaryDto> {
+  const params = new URLSearchParams({ period });
+  return request<ComplaintSummaryDto>(
+    `/api/v1/complaints/summary?${params.toString()}`,
+    { signal },
+    token
+  );
+}
+
 export function createComplaint(
   token: string,
-  payload: { flatId?: number; title: string; description?: string; locationZone: string },
+  payload: {
+    flatId?: number;
+    title: string;
+    description?: string;
+    locationZone: string;
+    category: ComplaintCategory;
+    urgency: ComplaintUrgency;
+  },
   idempotencyKey?: string
 ): Promise<ComplaintDto> {
   const headers: Record<string, string> = {};
@@ -123,6 +148,7 @@ export function updateComplaint(
   id: number,
   payload: {
     category: ComplaintCategory;
+    urgency: ComplaintUrgency;
     status: ComplaintStatus;
     resolutionNotes?: string;
     version: number;

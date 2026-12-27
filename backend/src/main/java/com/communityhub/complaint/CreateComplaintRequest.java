@@ -1,6 +1,7 @@
 package com.communityhub.complaint;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
@@ -17,6 +18,12 @@ public record CreateComplaintRequest(
 
         @NotBlank(message = "locationZone is required")
         @Size(max = 60, message = "locationZone must be at most 60 characters")
-        String locationZone
+        String locationZone,
+
+        @NotNull(message = "category is required")
+        ComplaintCategory category,
+
+        @NotNull(message = "urgency is required")
+        ComplaintUrgency urgency
 ) {
 }

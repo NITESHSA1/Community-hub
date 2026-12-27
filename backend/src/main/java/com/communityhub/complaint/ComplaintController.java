@@ -44,10 +44,20 @@ public class ComplaintController {
             @AuthenticationPrincipal AuthenticatedUser principal,
             @RequestParam(required = false) ComplaintStatus status,
             @RequestParam(required = false) ComplaintCategory category,
+            @RequestParam(required = false) ComplaintUrgency urgency,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
-        return complaintService.listComplaints(principal, status, category, page, size);
+        return complaintService.listComplaints(principal, status, category, urgency, page, size);
+    }
+
+    @GetMapping("/summary")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ComplaintSummaryDto summary(
+            @AuthenticationPrincipal AuthenticatedUser principal,
+            @RequestParam(defaultValue = "TODAY") SummaryPeriod period
+    ) {
+        return complaintService.getSummary(principal, period);
     }
 
     @GetMapping("/{id}")

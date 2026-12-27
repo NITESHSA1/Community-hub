@@ -19,19 +19,6 @@ frontend/.vite/
 frontend/coverage/
 npm-debug.log*
 
-# Python / ML
-ml/.venv/
-ml/__pycache__/
-**/__pycache__/
-*.py[cod]
-.pytest_cache/
-ml/.coverage
-ml/htmlcov/
-ml/artifacts/
-*.pkl
-*.joblib
-*.pt
-
 # Local storage & database dumps
 uploads/
 storage/

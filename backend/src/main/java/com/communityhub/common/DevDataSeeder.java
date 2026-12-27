@@ -9,6 +9,7 @@ import com.communityhub.complaint.ComplaintCategory;
 import com.communityhub.complaint.ComplaintEntity;
 import com.communityhub.complaint.ComplaintRepository;
 import com.communityhub.complaint.ComplaintStatus;
+import com.communityhub.complaint.ComplaintUrgency;
 import com.communityhub.flat.FlatEntity;
 import com.communityhub.flat.FlatRepository;
 import com.communityhub.flat.OccupancyType;
@@ -87,10 +88,10 @@ public class DevDataSeeder implements CommandLineRunner {
         linkUserFlat(residentA, flatA, OccupancyType.OWNER);
         linkUserFlat(residentB, flatB, OccupancyType.TENANT);
 
-        createComplaint(community, flatA, residentA, "Kitchen tap dripping", "Steady drip under the sink since yesterday.", "Kitchen");
-        createComplaint(community, flatB, residentB, "Corridor light flickering", "Light outside lift lobby blinks repeatedly.", "Floor 2 Lobby");
+        createComplaint(community, flatA, residentA, "Kitchen tap dripping", "Steady drip under the sink since yesterday.", "Kitchen", ComplaintCategory.PLUMBING, ComplaintUrgency.MEDIUM);
+        createComplaint(community, flatB, residentB, "Corridor light flickering", "Light outside lift lobby blinks repeatedly.", "Floor 2 Lobby", ComplaintCategory.ELECTRICAL, ComplaintUrgency.LOW);
 
-        log.info("Seeded fake dev demo data: 1 community, 2 flats, 4 users (@example.test), 2 UNCATEGORISED complaints.");
+        log.info("Seeded fake dev demo data: 1 community, 2 flats, 4 users (@example.test), 2 complaints.");
     }
 
     private FlatEntity createFlat(CommunityEntity community, String tower, String number, int floor) {
@@ -124,7 +125,16 @@ public class DevDataSeeder implements CommandLineRunner {
         userFlatRepository.save(link);
     }
 
-    private void createComplaint(CommunityEntity community, FlatEntity flat, UserEntity user, String title, String description, String zone) {
+    private void createComplaint(
+            CommunityEntity community,
+            FlatEntity flat,
+            UserEntity user,
+            String title,
+            String description,
+            String zone,
+            ComplaintCategory category,
+            ComplaintUrgency urgency
+    ) {
         ComplaintEntity complaint = new ComplaintEntity();
         complaint.setCommunity(community);
         complaint.setFlat(flat);
@@ -132,7 +142,8 @@ public class DevDataSeeder implements CommandLineRunner {
         complaint.setTitle(title);
         complaint.setDescription(description);
         complaint.setLocationZone(zone);
-        complaint.setCategory(ComplaintCategory.UNCATEGORISED);
+        complaint.setCategory(category);
+        complaint.setUrgency(urgency);
         complaint.setStatus(ComplaintStatus.OPEN);
         complaintRepository.save(complaint);
     }

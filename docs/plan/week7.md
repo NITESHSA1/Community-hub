@@ -1,3 +1,5 @@
+﻿> **SUPERSEDED (efactor/remove-ml, 2026-12-27):** All ML/AI model designs, sidecar (ml/ / ml-service/), experiment logs, LLM/RAG proposals, and metrics in this historical planning document are **superseded and removed**. Residents now pick complaint category and urgency directly, and admins view a deterministic SQL summary (no LLM). See the Decision Record in [docs/architecture.md](../architecture.md#65-decision-record-removal-of-ml-complaint-classifier-ml).
+
 | **WEEK 7 DELIVERABLE  •  EVIDENCE-BASED ML IMPROVEMENT**<br>**CommunityHub: Experiment Comparison & Model Decision**<br>Controlled Ablation Experiments, Quantitative Evaluation Matrix, Error Slice Audit & Final Architecture Selection |
 | --- |
 | **Team 3: Gautham (Backend/Lead) • Nitesh Gujjari (ML/AI) • M Rikesh (Frontend) • K Nikitha (QA & Docs)   \|   Artefact: Week 7 Decision Report** |
