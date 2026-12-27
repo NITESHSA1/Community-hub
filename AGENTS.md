@@ -9,8 +9,8 @@
 ## Runtime & Environment
 
 - The app must run and be verified against **real MySQL 8** (H2 MySQL mode is allowed for fast unit/CI checks only, never as a substitute for real MySQL 8).
-- **Backend port:** `8081` (start locally with `scripts/run-backend.ps1`, which loads `.env` without printing its values).
-- **Frontend settings:** configure in `frontend/.env.local` (never committed; e.g., `VITE_API_BASE_URL=http://localhost:8081`).
+- **Backend port:** `8082` (start locally with `scripts/run-backend.ps1`, which loads `.env` without printing its values and overrides any stale `SERVER_PORT` in your shell).
+- **Frontend settings:** configure in `frontend/.env.local` (never committed; e.g., `VITE_API_BASE_URL=http://localhost:8082`).
 
 ## Working rules
 

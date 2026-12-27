@@ -5,7 +5,8 @@
 .DESCRIPTION
     Reads key=value entries from .env (next to backend/), sets them as process-scoped
     environment variables without ever printing their values, verifies required keys
-    are present, defaults SERVER_PORT to 8081 when unset, and runs `mvn spring-boot:run`.
+    are present, overrides any stale SERVER_PORT from the caller's shell (using .env's
+    SERVER_PORT when set, otherwise defaulting to 8082), and runs `mvn spring-boot:run`.
 
 .PARAMETER EnvFile
     Optional path to an env file. Defaults to <repo-root>/.env.
@@ -40,6 +41,7 @@ if (-not (Test-Path -LiteralPath $backendDir -PathType Container)) {
 
 $loadedCount = 0
 $lineNumber = 0
+$serverPortFromEnvFile = $null
 $lines = Get-Content -LiteralPath $EnvFile -Encoding UTF8
 
 foreach ($rawLine in $lines) {
@@ -78,14 +80,18 @@ foreach ($rawLine in $lines) {
         }
     }
 
+    if ($key -eq 'SERVER_PORT' -and -not [string]::IsNullOrWhiteSpace($value)) {
+        $serverPortFromEnvFile = $value
+    }
+
     [Environment]::SetEnvironmentVariable($key, $value, 'Process')
     $loadedCount++
 }
 
-# Default backend port to 8081 when not explicitly configured in .env
-if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable('SERVER_PORT', 'Process'))) {
-    [Environment]::SetEnvironmentVariable('SERVER_PORT', '8081', 'Process')
-}
+# Always override any stale SERVER_PORT left in the caller's shell.
+# Use SERVER_PORT from .env when set; otherwise default to 8082.
+$effectivePort = if ($null -ne $serverPortFromEnvFile) { $serverPortFromEnvFile } else { '8082' }
+[Environment]::SetEnvironmentVariable('SERVER_PORT', $effectivePort, 'Process')
 
 $requiredKeys = @('DB_URL', 'DB_USERNAME', 'DB_PASSWORD', 'JWT_SECRET')
 $missingKeys = @()
@@ -100,8 +106,7 @@ if ($missingKeys.Count -gt 0) {
     exit 1
 }
 
-$port = [Environment]::GetEnvironmentVariable('SERVER_PORT', 'Process')
-Write-Host "Loaded $loadedCount variable(s) from .env (values hidden). Backend port: $port."
+Write-Host "Loaded $loadedCount variable(s) from .env (values hidden). Backend port: $effectivePort."
 
 if ($DryRun) {
     Write-Host 'DryRun complete: .env is valid and required keys are set.'
