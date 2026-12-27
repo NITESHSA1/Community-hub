@@ -1,3 +1,5 @@
+﻿> **SUPERSEDED (efactor/remove-ml, 2026-12-27):** All ML/AI model designs, sidecar (ml/ / ml-service/), experiment logs, LLM/RAG proposals, and metrics in this historical planning document are **superseded and removed**. Residents now pick complaint category and urgency directly, and admins view a deterministic SQL summary (no LLM). See the Decision Record in [docs/architecture.md](../architecture.md#65-decision-record-removal-of-ml-complaint-classifier-ml).
+
 | **CAPSTONE PROJECT ARTIFACT  •  WEEK 6 DELIVERABLE**<br>**CommunityHub: Automated Testing & Reproducibility Framework**<br>Unit & Integration Test Suites (Pytest + JUnit 5), Circuit-Breaker Verification, Deterministic Seed Locking & Structured ML Experiment Log |
 | --- |
 

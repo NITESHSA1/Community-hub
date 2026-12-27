@@ -13,6 +13,7 @@ public record ComplaintDto(
         String description,
         String locationZone,
         ComplaintCategory category,
+        ComplaintUrgency urgency,
         ComplaintStatus status,
         String resolutionNotes,
         int version,

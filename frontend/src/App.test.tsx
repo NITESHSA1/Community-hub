@@ -31,6 +31,38 @@ const adminUser = {
   flatLabels: [],
 };
 
+function summaryPayload(period: 'TODAY' | 'WEEK' | 'MONTH', totalCount: number, openIssues: unknown[] = []) {
+  return {
+    period,
+    timezone: 'UTC',
+    periodStart: '2026-12-27T00:00:00Z',
+    generatedAt: '2026-12-27T10:00:00Z',
+    totalCount,
+    byCategory: {
+      PLUMBING: totalCount,
+      ELECTRICAL: 0,
+      LIFT_ELEVATOR: 0,
+      HOUSEKEEPING: 0,
+      PARKING_SECURITY: 0,
+      AMENITIES: 0,
+      BILLING_ADMIN: 0,
+    },
+    byStatus: {
+      OPEN: totalCount,
+      IN_PROGRESS: 0,
+      RESOLVED: 0,
+      CLOSED: 0,
+    },
+    byUrgency: {
+      LOW: 0,
+      MEDIUM: totalCount,
+      HIGH: 0,
+    },
+    openCount: openIssues.length,
+    openIssues,
+  };
+}
+
 describe('CommunityHub complaints slice', () => {
   beforeEach(() => {
     sessionStorage.clear();
@@ -114,7 +146,7 @@ describe('CommunityHub complaints slice', () => {
     expect(screen.getByRole('heading', { name: /sign in/i })).toBeInTheDocument();
   });
 
-  it('lets a multi-flat resident choose a flat and sends Idempotency-Key', async () => {
+  it('lets a multi-flat resident choose flat, category, and urgency and sends Idempotency-Key', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch');
     fetchMock
       .mockImplementationOnce(() =>
@@ -133,6 +165,8 @@ describe('CommunityHub complaints slice', () => {
         expect(headers.get('Idempotency-Key')).toBeTruthy();
         const body = JSON.parse(String(init?.body));
         expect(body.flatId).toBe(3);
+        expect(body.category).toBe('PLUMBING');
+        expect(body.urgency).toBe('HIGH');
         return jsonResponse(
           {
             id: 10,
@@ -144,7 +178,8 @@ describe('CommunityHub complaints slice', () => {
             title: 'Sink leak',
             description: 'Dripping tap',
             locationZone: 'Kitchen',
-            category: 'UNCATEGORISED',
+            category: 'PLUMBING',
+            urgency: 'HIGH',
             status: 'OPEN',
             resolutionNotes: null,
             version: 0,
@@ -165,6 +200,11 @@ describe('CommunityHub complaints slice', () => {
     const flatSelect = await screen.findByLabelText(/^flat$/i);
     fireEvent.change(flatSelect, { target: { value: '3' } });
 
+    const catSelect = screen.getByLabelText(/^category$/i);
+    expect(catSelect).not.toContainHTML('UNCATEGORISED');
+    fireEvent.change(catSelect, { target: { value: 'PLUMBING' } });
+    fireEvent.change(screen.getByLabelText(/^urgency$/i), { target: { value: 'HIGH' } });
+
     fireEvent.change(screen.getByLabelText(/^title$/i), { target: { value: 'Sink leak' } });
     fireEvent.change(screen.getByLabelText(/^location$/i), { target: { value: 'Kitchen' } });
     fireEvent.change(screen.getByLabelText(/description/i), { target: { value: 'Dripping tap' } });
@@ -172,6 +212,7 @@ describe('CommunityHub complaints slice', () => {
 
     expect(await screen.findByText('Sink leak')).toBeInTheDocument();
     expect(screen.getByText(/Flat C-303/i)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('PLUMBING, HIGH urgency');
   });
 
   it('separates resident load error from submit validation error', async () => {
@@ -198,11 +239,11 @@ describe('CommunityHub complaints slice', () => {
     expect(await screen.findByText('List unavailable')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /submit complaint/i }));
-    expect(screen.getByText('Title and location are required.')).toBeInTheDocument();
+    expect(screen.getByText('Title, location, and category are required.')).toBeInTheDocument();
     expect(screen.getAllByRole('alert')).toHaveLength(2);
   });
 
-  it('lets an admin send version, keep unsaved drafts across filters, paginate, and enforce notes limit', async () => {
+  it('lets an admin switch summary periods, change urgency, keep drafts across filters, and paginate', async () => {
     const existing = {
       id: 20,
       communityId: 1,
@@ -214,6 +255,7 @@ describe('CommunityHub complaints slice', () => {
       description: 'Dark corridor',
       locationZone: 'Floor 2',
       category: 'UNCATEGORISED' as const,
+      urgency: 'LOW' as const,
       status: 'OPEN' as const,
       resolutionNotes: null,
       version: 2,
@@ -222,75 +264,88 @@ describe('CommunityHub complaints slice', () => {
     };
 
     const fetchMock = vi.spyOn(globalThis, 'fetch');
-    fetchMock
-      .mockImplementationOnce(() =>
-        jsonResponse({
+    fetchMock.mockImplementation((input, init) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/auth/login')) {
+        return jsonResponse({
           accessToken: 'jwt-adm',
           tokenType: 'Bearer',
           expiresInSeconds: 3600,
           user: adminUser,
-        })
-      )
-      .mockImplementationOnce(() =>
-        jsonResponse({ content: [existing], page: 0, size: 20, totalElements: 21, totalPages: 2 })
-      )
-      // Filter change triggers reload returning same item — draft must stay!
-      .mockImplementationOnce(() =>
-        jsonResponse({ content: [existing], page: 0, size: 20, totalElements: 21, totalPages: 2 })
-      )
-      // Next page
-      .mockImplementationOnce(() =>
-        jsonResponse({ content: [], page: 1, size: 20, totalElements: 21, totalPages: 2 })
-      )
-      // Back to page 0
-      .mockImplementationOnce(() =>
-        jsonResponse({ content: [existing], page: 0, size: 20, totalElements: 21, totalPages: 2 })
-      )
-      // Save patch
-      .mockImplementationOnce((_url, init) => {
-        const body = JSON.parse(String(init?.body));
+        });
+      }
+      if (url.includes('/api/v1/complaints/summary?period=TODAY')) {
+        return jsonResponse(summaryPayload('TODAY', 1, [existing]));
+      }
+      if (url.includes('/api/v1/complaints/summary?period=WEEK')) {
+        return jsonResponse(summaryPayload('WEEK', 3, [existing]));
+      }
+      if (url.includes('/api/v1/complaints/summary?period=MONTH')) {
+        return jsonResponse(summaryPayload('MONTH', 7, [existing]));
+      }
+      if (init?.method === 'PATCH' && url.endsWith('/api/v1/complaints/20')) {
+        const body = JSON.parse(String(init.body));
         expect(body.version).toBe(2);
         expect(body.category).toBe('ELECTRICAL');
+        expect(body.urgency).toBe('HIGH');
         expect(body.status).toBe('IN_PROGRESS');
         expect(body.resolutionNotes).toBe('Electrician scheduled');
         return jsonResponse({
           ...existing,
           category: 'ELECTRICAL',
+          urgency: 'HIGH',
           status: 'IN_PROGRESS',
           resolutionNotes: 'Electrician scheduled',
           version: 3,
         });
-      });
+      }
+      if (url.includes('page=1')) {
+        return jsonResponse({ content: [], page: 1, size: 20, totalElements: 21, totalPages: 2 });
+      }
+      return jsonResponse({ content: [existing], page: 0, size: 20, totalElements: 21, totalPages: 2 });
+    });
 
     render(<App />);
     fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'admin@example.test' } });
     fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'pass' } });
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
 
-    expect(await screen.findByText('Hallway light out')).toBeInTheDocument();
+    expect(await screen.findByText(/1 raised · 1 currently open/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Hallway light out' })).toBeInTheDocument();
+
+    // Switch summary period: This week -> This month
+    fireEvent.click(screen.getByRole('button', { name: 'This week' }));
+    expect(await screen.findByText(/3 raised · 1 currently open/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'This month' }));
+    expect(await screen.findByText(/7 raised · 1 currently open/i)).toBeInTheDocument();
+
     const notesInput = screen.getByLabelText(/resolution notes/i);
     expect(notesInput).toHaveAttribute('maxLength', '2000');
 
-    // Edit draft
+    // Edit draft (category, urgency, status, notes)
     fireEvent.change(screen.getByLabelText(/^category$/i), { target: { value: 'ELECTRICAL' } });
+    fireEvent.change(screen.getByLabelText(/^urgency$/i), { target: { value: 'HIGH' } });
     fireEvent.change(screen.getByLabelText(/^status$/i), { target: { value: 'IN_PROGRESS' } });
     fireEvent.change(notesInput, { target: { value: 'Electrician scheduled' } });
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
 
     // Change filter — unsaved draft stays intact
     fireEvent.change(screen.getByLabelText(/filter by status/i), { target: { value: 'OPEN' } });
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('status=OPEN'), expect.anything())
+    );
     expect(screen.getByLabelText(/^category$/i)).toHaveValue('ELECTRICAL');
+    expect(screen.getByLabelText(/^urgency$/i)).toHaveValue('HIGH');
     expect(screen.getByLabelText(/resolution notes/i)).toHaveValue('Electrician scheduled');
 
     // Paginate forward and back
     fireEvent.click(screen.getByRole('button', { name: /next/i }));
     expect(await screen.findByText(/no complaints match/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /previous/i }));
-    expect(await screen.findByText('Hallway light out')).toBeInTheDocument();
-    expect(screen.getByLabelText(/^category$/i)).toHaveValue('ELECTRICAL');
+    expect(await screen.findByRole('heading', { name: 'Hallway light out' })).toBeInTheDocument();
+    expect(screen.getByLabelText(/^urgency$/i)).toHaveValue('HIGH');
 
-    // Save sends version=2 and clears unsaved badge
+    // Save sends version=2 + urgency=HIGH and clears unsaved badge
     fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
     await waitFor(() => {
       expect(screen.getByRole('status')).toHaveTextContent('Updated complaint #20.');
@@ -310,6 +365,7 @@ describe('CommunityHub complaints slice', () => {
       description: null,
       locationZone: 'Lobby',
       category: 'LIFT_ELEVATOR' as const,
+      urgency: 'MEDIUM' as const,
       status: 'IN_PROGRESS' as const,
       resolutionNotes: 'Existing note',
       version: 1,
@@ -317,31 +373,35 @@ describe('CommunityHub complaints slice', () => {
       updatedAt: '2026-12-25T00:00:00Z',
     };
 
-    vi.spyOn(globalThis, 'fetch')
-      .mockImplementationOnce(() =>
-        jsonResponse({
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/auth/login')) {
+        return jsonResponse({
           accessToken: 'jwt-adm',
           tokenType: 'Bearer',
           expiresInSeconds: 3600,
           user: adminUser,
-        })
-      )
-      .mockImplementationOnce(() =>
-        jsonResponse({ content: [existing], page: 0, size: 20, totalElements: 1, totalPages: 1 })
-      )
-      .mockImplementationOnce((_url, init) => {
-        const body = JSON.parse(String(init?.body));
+        });
+      }
+      if (url.includes('/api/v1/complaints/summary')) {
+        return jsonResponse(summaryPayload('TODAY', 1, [existing]));
+      }
+      if (init?.method === 'PATCH') {
+        const body = JSON.parse(String(init.body));
         expect(body).not.toHaveProperty('resolutionNotes');
         expect(body.version).toBe(1);
+        expect(body.urgency).toBe('MEDIUM');
         return jsonResponse({ ...existing, status: 'RESOLVED', version: 2 });
-      });
+      }
+      return jsonResponse({ content: [existing], page: 0, size: 20, totalElements: 1, totalPages: 1 });
+    });
 
     render(<App />);
     fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'admin@example.test' } });
     fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'pass' } });
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
 
-    expect(await screen.findByText('Lift button stuck')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Lift button stuck' })).toBeInTheDocument();
     // UNCATEGORISED must not be selectable once categorised
     const catSelect = screen.getByLabelText(/^category$/i);
     expect(catSelect).not.toContainHTML('UNCATEGORISED');

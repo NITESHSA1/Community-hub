@@ -1,6 +1,6 @@
 # Community-hub
 Community-hub is an all-in-one smart apartment and residential community management platform built with React ,Java Spring Boot,and MySQL. 
-it digitizes visitor approvals,complaint tracking,maintenance billing,amenity bookings,and staff operations with JWT security and AI-powered assistance
+it digitizes visitor approvals, complaint tracking, maintenance billing, amenity bookings, and staff operations with JWT security and deterministic reporting.
 
 # 🏢 CommunityHub – Smart Apartment & Residential Community Management Platform
 
@@ -31,7 +31,7 @@ CommunityHub addresses these problems by digitizing apartment management process
 - Automate maintenance billing and payment records.
 - Manage community facilities and bookings efficiently.
 - Improve transparency in apartment financial operations.
-- Introduce AI-powered assistance for common community activities.
+- Provide clear complaint tracking and deterministic summary reporting (no ML/LLM).
 
 ## 👥 Primary Users
 
@@ -76,8 +76,8 @@ Store and share apartment rules, meeting minutes, notices, and other important c
 ### 11. Notifications
 Provide notifications for visitor approvals, complaint updates, maintenance payments, amenity bookings, and announcements.
 
-### 12. AI-Powered Community Assistant
-Integrate an AI assistant to answer common apartment-related questions, classify complaints, summarize issues, help administrators draft announcements, and identify recurring maintenance problems.
+### 12. Complaint Summary Reporting (Replaces AI Assistant)
+*The earlier AI/ML assistant plan (`FR-12`) was removed on `refactor/remove-ml`.* Residents select a required category and urgency when raising a complaint, admins can change both, and the admin dashboard provides deterministic **Today / This week / This month** counts by category, status, and urgency plus the open issues list (no LLM). See the Decision Record in [docs/architecture.md](docs/architecture.md).
 
 ## 👤 User Roles and Responsibilities
 
@@ -96,7 +96,6 @@ Integrate an AI assistant to answer common apartment-related questions, classify
 | Frontend | React + Vite + TypeScript + Tailwind CSS (`frontend/`) |
 | Backend | Java 21 + Spring Boot (modular monolith, `backend/`) |
 | Database | MySQL 8 with Flyway migrations |
-| ML Service | Python 3.11 + FastAPI + scikit-learn (`ml/`) |
 | Documentation | Planning, audit, requirements, architecture, Git workflow (`docs/`) |
 | Version Control & CI | Git, GitHub, and GitHub Actions (`.github/workflows/ci.yml`) |
 
@@ -105,8 +104,7 @@ Integrate an AI assistant to answer common apartment-related questions, classify
 ### Prerequisites
 - **Java 21** and **Maven 3.9+**
 - **Node.js 20+** and **npm**
-- **Python 3.11+**
-- **Docker** (with Docker Compose) for MySQL 8
+- **Docker** (with Docker Compose) for MySQL 8 (or local MySQL 8 on Windows)
 
 ### 1. Environment Configuration
 Copy `.env.example` to `.env` and fill in local-only values (never commit `.env`):
@@ -123,17 +121,18 @@ docker compose ps
 ### 3. Run the Backend (`backend/`)
 ```bash
 cd backend
-mvn test                     # runs unit + integration tests against H2 (MySQL mode) + Flyway V1-V3
+mvn test                     # runs unit + integration tests against H2 (MySQL mode) + Flyway V1-V4
 mvn spring-boot:run          # connects to MySQL 8 using DB_* env vars
 ```
 Endpoints currently implemented:
 - `GET /api/v1/health` (public)
 - `POST /api/v1/auth/login` (rate-limited, BCrypt timing-equalised)
 - `GET /api/v1/auth/me` (authenticated)
-- `POST /api/v1/complaints` (`RESIDENT`, supports `Idempotency-Key` and multi-flat `flatId` selection)
-- `GET /api/v1/complaints` (`ADMIN` community-scoped / `RESIDENT` own flats, paginated & filtered)
+- `POST /api/v1/complaints` (`RESIDENT`, required `category` and `urgency`, supports `Idempotency-Key` and multi-flat `flatId` selection)
+- `GET /api/v1/complaints` (`ADMIN` community-scoped / `RESIDENT` own flats, paginated & filtered by `status`, `category`, `urgency`)
+- `GET /api/v1/complaints/summary` (`ADMIN` community-scoped, deterministic `TODAY`/`WEEK`/`MONTH` counts by category/status/urgency + open issues list)
 - `GET /api/v1/complaints/{id}` (`ADMIN` community-scoped / `RESIDENT` own flats; returns `404` for other flats)
-- `PATCH /api/v1/complaints/{id}` (`ADMIN`, optimistic-lock `version` check & status transition enforcement)
+- `PATCH /api/v1/complaints/{id}` (`ADMIN`, updates `category`, `urgency`, `status`, `resolutionNotes` with optimistic-lock `version` check)
 
 ### Windows Setup (Local MySQL 8, Port `8082`)
 If Docker is unavailable on Windows and MySQL 8 is installed locally (`MySQL80` service):
@@ -181,7 +180,7 @@ If Docker is unavailable on Windows and MySQL 8 is installed locally (`MySQL80` 
    powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\run-backend.ps1 -DryRun  # optional check
    powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\run-backend.ps1
    ```
-   Health check: `GET http://localhost:8082/api/v1/health` (Flyway `V1`–`V3` and dev-only `@example.test` demo accounts seed automatically when `users` is empty and `DEMO_USER_PASSWORD` is set).
+   Health check: `GET http://localhost:8082/api/v1/health` (Flyway `V1`–`V4` and dev-only `@example.test` demo accounts seed automatically when `users` is empty and `DEMO_USER_PASSWORD` is set).
 
 4. **Start the frontend** (in a second terminal):
    ```powershell
@@ -191,19 +190,7 @@ If Docker is unavailable on Windows and MySQL 8 is installed locally (`MySQL80` 
    ```
    Open `http://localhost:5173`. Demo accounts seeded under `SPRING_PROFILES_ACTIVE=dev` use the password from `DEMO_USER_PASSWORD` in `.env`: `resident.a101@example.test`, `resident.b202@example.test`, `admin@example.test`, `guard@example.test`.
 
-### 4. Run the ML Service (`ml/`)
-```bash
-cd ml
-python -m venv .venv
-# Windows PowerShell: .venv\Scripts\Activate.ps1
-# macOS/Linux: source .venv/bin/activate
-pip install -r requirements.txt
-pytest -v
-uvicorn app.main:app --host 127.0.0.1 --port 8000
-```
-Health check: `GET http://localhost:8000/health`
-
-### 5. Run the Frontend (`frontend/`)
+### 4. Run the Frontend (`frontend/`)
 ```bash
 cd frontend
 npm install
@@ -215,73 +202,67 @@ npm run dev
 App URL: `http://localhost:5173`
 
 ### Repository Layout & Docs
-- `frontend/` — React + Vite + TypeScript + Tailwind SPA (login, resident & admin complaints slice with session verification via `/api/v1/auth/me`, pagination, draft preservation)
-- `backend/` — Java 21 + Spring Boot modular monolith (`health`, `auth`, `community`, `flat`, `complaint`, `common`; Flyway `V1`–`V3`)
-- `ml/` — Python FastAPI + scikit-learn sidecar scaffold (`GET /health`; internal only)
+- `frontend/` — React + Vite + TypeScript + Tailwind SPA (login, resident category/urgency complaint form, admin summary & triage slice)
+- `backend/` — Java 21 + Spring Boot modular monolith (`health`, `auth`, `community`, `flat`, `complaint`, `common`; Flyway `V1`–`V4`)
+- `scripts/` — local developer helper scripts (`run-backend.ps1`)
 - `docs/` — [audit.md](docs/audit.md), [requirements.md](docs/requirements.md), [architecture.md](docs/architecture.md), [git-workflow.md](docs/git-workflow.md), and `docs/plan/`
 
 ## ✅ Current Status: Built vs. Still Planned
 
-### Actually Built (Local Workspace — Not Yet Merged to `main`)
-- **Repository & CI Scaffold:** `frontend/`, `backend/`, `ml/`, `docker-compose.yml` (minimal MySQL 8 env), `.gitignore` (ignores `.env`, local artifacts, `docs/plan/*.docx`), `.env.example`, and GitHub Actions (`.github/workflows/ci.yml` with Gitleaks secret scan, H2 + MySQL 8 integration tests, runtime-generated CI secrets, frontend checks, and ML `pytest`).
-- **Database Migrations (Flyway `V1`–`V3`):** `communities`, `users`, `flats`, `user_flats`, `complaints`, and `idempotency_keys` with `community_id` tenant scoping, unique keys, and `CHECK` constraints (`users.role`, `user_flats.occupancy_type`, `flats.status`, `complaints.category`, `complaints.status`).
+### Actually Built
+- **Repository & CI Scaffold:** `frontend/`, `backend/`, `scripts/`, `docker-compose.yml` (minimal MySQL 8 env), `.gitignore`, `.env.example`, and GitHub Actions (`.github/workflows/ci.yml` with Gitleaks secret scan, H2 + MySQL 8 integration tests, runtime-generated CI secrets, and frontend checks).
+- **Database Migrations (Flyway `V1`–`V4`):** `communities`, `users`, `flats`, `user_flats`, `complaints` (with `urgency` and `chk_complaints_urgency` in `V4`), and `idempotency_keys` with `community_id` tenant scoping, unique keys, and `CHECK` constraints.
 - **Backend Auth & Complaints Slice (`backend/`):**
   - `GET /api/v1/health` (public)
   - `POST /api/v1/auth/login` (BCrypt timing-equalised, field length limits, in-memory rate limiting) and `GET /api/v1/auth/me`
-  - JWT issuer/audience/claim validation (`401` on missing/invalid claims), active-user reload per request, `AuthService` port (no direct cross-module `UserRepository` injection), default Spring Security generated user excluded
-  - `POST /api/v1/complaints` (`RESIDENT`, multi-flat `flatId` selection, `Idempotency-Key` + CORS support, optional non-blank `description`)
-  - `GET /api/v1/complaints` and `GET /api/v1/complaints/{id}` (`community_id` scoped, `ADMIN` / own-flat `RESIDENT`, `404` for foreign flats, stable `createdAt DESC, id DESC` sorting, pagination & filters)
-  - `PATCH /api/v1/complaints/{id}` (`ADMIN`, optimistic-lock `version` check, status transitions `OPEN → IN_PROGRESS → RESOLVED → CLOSED` + `RESOLVED → IN_PROGRESS`, `null` notes preserved, blank text & reset to `UNCATEGORISED` rejected)
-  - Safe `X-Correlation-ID` validation + SLF4J MDC, standardized `ErrorResponse` (`400`/`401`/`403`/`404`/`405`/`409`/`429`/`500` with 500 error logging), and `dev`-only `DevDataSeeder`
-- **Frontend Complaints Slice (`frontend/`):** Login view, `fetchMe` session check on app load, multi-flat resident selector, `Idempotency-Key` retry retention, separate load/submit errors, admin optimistic-lock `version` submission, 2000-char `resolutionNotes` textarea preserving existing notes when blank, unsaved draft retention across filter/page changes, pagination, and `AbortController` stale-request guards.
-- **ML Sidecar Scaffold (`ml/`):** FastAPI `GET /health` endpoint and test (internal only, no frontend URL).
-- **Docs:** `AGENTS.md`, redacted `docs/plan/week1.md`–`week9.md`, `docs/audit.md`, `docs/requirements.md`, `docs/architecture.md`, and `docs/git-workflow.md`.
-- **Automated Tests (verified locally):** Backend `23` tests (H2 MySQL mode) + JAR package, Frontend `tsc --noEmit` + `8` Vitest tests + `vite build`, ML `1` `pytest` test.
+  - JWT issuer/audience/claim validation (`401` on missing/invalid claims), active-user reload per request, `AuthService` port, default Spring Security generated user excluded
+  - `POST /api/v1/complaints` (`RESIDENT`, required `category` excluding `UNCATEGORISED`, required `urgency` in `LOW`/`MEDIUM`/`HIGH`, multi-flat `flatId` selection, `Idempotency-Key` + CORS support)
+  - `GET /api/v1/complaints` and `GET /api/v1/complaints/{id}` (`community_id` scoped, `ADMIN` / own-flat `RESIDENT`, `404` for foreign flats, pagination & filters for `status`, `category`, `urgency`)
+  - `GET /api/v1/complaints/summary` (`ADMIN`, deterministic `TODAY`/`WEEK`/`MONTH` counts by category/status/urgency + open issues ordered `HIGH → MEDIUM → LOW`; no LLM)
+  - `PATCH /api/v1/complaints/{id}` (`ADMIN`, optimistic-lock `version` check, `category`/`urgency`/`status`/`resolutionNotes` updates, status transitions `OPEN → IN_PROGRESS → RESOLVED → CLOSED` + `RESOLVED → IN_PROGRESS`, `null` notes preserved, blank text & reset to `UNCATEGORISED` rejected)
+  - Safe `X-Correlation-ID` validation + SLF4J MDC, standardized `ErrorResponse`, and `dev`-only `DevDataSeeder`
+- **Frontend Complaints Slice (`frontend/`):** Login view, `fetchMe` session check on app load, resident required category/urgency selectors + multi-flat selector, `Idempotency-Key` retry retention, admin Today/This week/This month summary panel + open issues list, admin urgency/category/status filters and edit drafts, pagination, and `AbortController` stale-request guards.
+- **Docs:** `AGENTS.md`, `docs/audit.md`, `docs/requirements.md`, `docs/architecture.md` (includes Decision Record for removing `ml/`), `docs/git-workflow.md`, and `docs/plan/` (ML sections marked superseded).
 
 ### Still Planned (Not Yet Built)
 - **Auth Hardening:** Refresh tokens, server-side logout/token revocation table, `HttpOnly` cookie session storage, and distributed rate limiting.
 - **Core Modules (`FR-01`–`FR-11`):** Towers/flats/residents CRUD (`FR-01`), visitors & approval workflow (`FR-02`), complaint staff assignment/attachments/WebSocket updates (`FR-03`), maintenance billing/payments/receipts (`FR-04`), amenity booking (`FR-05`), announcements (`FR-06`), staff directory/attendance (`FR-07`), parking (`FR-08`), finance ledger (`FR-09`), document management (`FR-10`), and in-app notifications (`FR-11`).
-- **ML / AI (`FR-12`):** Synthetic labeled dataset, `scikit-learn` complaint classifier/urgency model, `POST /api/v1/ml/triage` bridge with `X-Internal-Token` and timeout fallback, `ai_audit_logs`, and policy FAQ assistant (`PUBLIC_RESIDENT` docs only).
-- **Deployment & Verification:** Real MySQL 8 CI run (requires GitHub Actions / Docker), cloud staging deployment, load testing, and Week 10–12 deliverables.
+- **Deployment & Verification:** Cloud staging deployment, load testing, and Week 10–12 deliverables.
 
 ## 🏗️ System Architecture
 
-CommunityHub uses a **modular monolith + local ML sidecar** architecture (see [docs/architecture.md](docs/architecture.md)):
+CommunityHub uses a **modular monolith** architecture (see [docs/architecture.md](docs/architecture.md)):
 
 1. **Frontend Layer:** React + Vite + TypeScript + Tailwind SPA (`frontend/`) for responsive desktop and mobile browser access.
-2. **Backend Layer:** Java 21 + Spring Boot modular monolith (`backend/`, package by feature) handling auth, RBAC, tenant/flat isolation, business logic, and REST APIs.
+2. **Backend Layer:** Java 21 + Spring Boot modular monolith (`backend/`, package by feature) handling auth, RBAC, tenant/flat isolation, business logic, deterministic reporting, and REST APIs.
 3. **Database Layer:** MySQL 8 with Flyway versioned migrations (`backend/src/main/resources/db/migration/`).
-4. **AI / ML Sidecar Layer:** Internal Python FastAPI + scikit-learn service (`ml/`) for complaint triage (scaffolded; classifier not yet trained or wired).
-5. **Deployment Layer:** Local Docker Compose (`mysql:8.0`) and planned cloud VM / container deployment.
+4. **Deployment Layer:** Local MySQL 8 / Docker Compose (`mysql:8.0`) and planned cloud VM / container deployment.
+
+> **Decision note:** The earlier `ml/` FastAPI classifier sidecar was removed on `refactor/remove-ml` in favor of resident-selected category/urgency and a deterministic SQL/Java admin summary (no LLM). See the Decision Record in [docs/architecture.md](docs/architecture.md).
 
 ## 🔄 Proposed System Workflow
 
 1. Identify the major problems in traditional apartment management.
 2. Analyze user roles and collect functional requirements.
 3. Define project objectives, constraints, and success criteria.
-4. Identify AI integration opportunities and formulate suitable AI tasks.
+4. Define explicit complaint categorization/urgency rules and deterministic reporting.
 5. Design the overall application architecture and database schema.
 6. Develop backend REST APIs using Spring Boot.
 7. Develop the frontend using React.js.
 8. Integrate authentication and role-based access control.
 9. Implement visitor, complaint, maintenance, and amenity management.
-10. Integrate AI-powered community assistance.
+10. Implement deterministic admin summary reporting (replacing the removed ML sidecar).
 11. Perform testing, validation, and performance evaluation.
 12. Deploy the application and collect user feedback.
 
-## 🤖 AI Integration Strategy
+## 🤖 ML / AI Removal Decision
 
-CommunityHub will explore AI-powered features to improve apartment management operations.
+CommunityHub originally planned a Python FastAPI + `scikit-learn` sidecar (`ml/`) and future LLM/RAG features. On `refactor/remove-ml` (2026-12-27), the `ml/` service was removed in favor of:
 
-Potential AI capabilities include:
+- **Resident-selected `category` (required) and `urgency` (`LOW`, `MEDIUM`, `HIGH`)** when raising a complaint, editable by `ADMIN`.
+- **Deterministic admin summary (`GET /api/v1/complaints/summary`)** showing exact SQL counts by category, status, and urgency for Today / This week / This month, plus currently open issues ordered `HIGH → MEDIUM → LOW` (no LLM).
 
-- **Complaint Classification:** Automatically categorize complaints based on their descriptions, such as electrical, plumbing, cleaning, and security.
-- **AI Community Assistant:** Answer frequently asked questions about apartment rules, facilities, and services.
-- **Complaint Summarization:** Generate short summaries of lengthy complaint descriptions.
-- **Announcement Generation:** Help administrators draft clear community announcements.
-- **Recurring Issue Detection:** Identify frequently reported maintenance problems and highlight patterns.
-
-AI features will be introduced progressively and evaluated based on their usefulness, accuracy, and reliability.
+See the full Decision Record in [docs/architecture.md](docs/architecture.md#65-decision-record-removal-of-ml-complaint-classifier-ml). Historical ML plans in `docs/plan/` are marked superseded.
 
 ## 🔐 Security and Privacy
 
@@ -299,16 +280,16 @@ AI features will be introduced progressively and evaluated based on their useful
 |---|---|---|---|
 | 1 | Kickoff | Understand the program, define the problem, assign team roles, establish Git workflow, and create the repository. | Team charter, problem brief, GitHub repository |
 | 2 | Requirements & Metrics | Identify users, define functional and non-functional requirements, business goals, constraints, and success criteria. | Requirements document, success metrics |
-| 3 | Data & AI Formulation | Identify potential data sources, define AI use cases, inspect available data, identify risks, and establish a baseline. | Data/AI plan, baseline |
+| 3 | Data & ML Formulation *(Superseded)* | Original ML formulation and baseline plan — superseded by `refactor/remove-ml` (explicit category/urgency + deterministic summary). | Superseded plan |
 | 4 | Architecture & Trade-offs | Design application architecture, database schema, API structure, and compare at least two technical approaches. | Architecture document, trade-off analysis |
 | 5 | Vertical Slice | Build an initial end-to-end workflow connecting the React frontend, Spring Boot backend, and MySQL database. | Working vertical slice |
-| 6 | Testing & Reproducibility | Implement unit and integration tests, validate APIs, test authentication, and document AI experiments. | Test reports, experiment log |
-| 7 | Evidence-Based AI Improvement | Experiment with AI features, evaluate complaint classification or other selected AI capabilities, and compare results. | Experiment comparison, AI approach decision |
+| 6 | Testing & Reproducibility | Implement unit and integration tests, validate APIs, and test authentication (ML experiment logs superseded). | Test reports |
+| 7 | Reporting & Refinement | *(Original ML comparison superseded on `refactor/remove-ml`)* — replaced with deterministic Today/Week/Month summary reporting. | Summary API & UI |
 | 8 | Deployment | Deploy the frontend and backend, configure the database, and make the application accessible online. | Deployed application, updated README |
 | 9 | Production Readiness | Test security, validation, failure scenarios, logging, error handling, and application monitoring. | Failure-mode analysis, monitoring checklist |
 | 10 | Feedback & Iteration | Collect feedback from users, identify usability issues, prioritize improvements, and implement changes. | Feedback report, prioritized backlog, improved release |
 | 11 | Ownership | Independently manage the application, fix defects, improve documentation, and prepare the final release. | Release candidate, final documentation |
-| 12 | Demo & Endline | Demonstrate the application, explain architecture and AI decisions, present testing results, and complete the final evaluation. | Final demo, retrospective, endline submission |
+| 12 | Demo & Endline | Demonstrate the application, explain architecture decisions (including ML removal), present testing results, and complete the final evaluation. | Final demo, retrospective, endline submission |
 
 ## 👨‍💻 Team Members – Team 3
 
@@ -352,7 +333,6 @@ AI features will be introduced progressively and evaluated based on their useful
 - QR-code-based visitor passes.
 - English and Telugu multilingual support.
 - Smart notification system.
-- Advanced AI-powered community assistance.
 - Integration with smart gates and IoT devices.
 - Support for multiple apartment communities.
 - Advanced analytics and automated financial reporting.
@@ -361,15 +341,15 @@ AI features will be introduced progressively and evaluated based on their useful
 
 CommunityHub is intended as a prototype for residential community management.
 
-Payment processing, identity verification, visitor authorization, and AI-generated recommendations will require appropriate validation and security measures before real-world deployment.
+Payment processing, identity verification, and visitor authorization will require appropriate validation and security measures before real-world deployment.
 
 The platform will not replace physical security procedures or authorized human decision-making.
 
 ## 🎯 Expected Project Outcome
 
-CommunityHub aims to deliver a centralized, responsive, and intelligent apartment management platform that simplifies residential operations.
+CommunityHub aims to deliver a centralized, responsive apartment management platform that simplifies residential operations.
 
-The final prototype will demonstrate how modern web technologies, secure backend services, structured data management, and AI integration can improve communication, transparency, security, and operational efficiency within residential communities.
+The final prototype will demonstrate how modern web technologies, secure backend services, structured data management, and deterministic reporting can improve communication, transparency, security, and operational efficiency within residential communities.
 
 ---
 
@@ -377,7 +357,7 @@ The final prototype will demonstrate how modern web technologies, secure backend
 
 **Team:** Team 3
 
-**Project Category:** Full-Stack Development + AI Integration
+**Project Category:** Full-Stack Development
 
 **Development Approach:** Agile / Iterative Development
 

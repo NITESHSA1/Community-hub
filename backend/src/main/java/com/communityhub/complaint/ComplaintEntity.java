@@ -51,7 +51,11 @@ public class ComplaintEntity {
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)
-    private ComplaintCategory category = ComplaintCategory.UNCATEGORISED;
+    private ComplaintCategory category;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 10)
+    private ComplaintUrgency urgency = ComplaintUrgency.MEDIUM;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
@@ -142,6 +146,14 @@ public class ComplaintEntity {
 
     public void setCategory(ComplaintCategory category) {
         this.category = category;
+    }
+
+    public ComplaintUrgency getUrgency() {
+        return urgency;
+    }
+
+    public void setUrgency(ComplaintUrgency urgency) {
+        this.urgency = urgency;
     }
 
     public ComplaintStatus getStatus() {

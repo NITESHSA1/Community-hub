@@ -1,3 +1,5 @@
+﻿> **SUPERSEDED (efactor/remove-ml, 2026-12-27):** All ML/AI model designs, sidecar (ml/ / ml-service/), experiment logs, LLM/RAG proposals, and metrics in this historical planning document are **superseded and removed**. Residents now pick complaint category and urgency directly, and admins view a deterministic SQL summary (no LLM). See the Decision Record in [docs/architecture.md](../architecture.md#65-decision-record-removal-of-ml-complaint-classifier-ml).
+
 | **CAPSTONE PROJECT ARTIFACT  •  WEEK 5 DELIVERABLE**<br>**CommunityHub: End-to-End Working Vertical Slice**<br>Thin Functional Thread Connecting React.js UI, Spring Boot Core API, Python FastAPI ML Sidecar & MySQL 8.0 Persistence |
 | --- |
 

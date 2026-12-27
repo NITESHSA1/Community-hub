@@ -247,15 +247,17 @@ class ComplaintSliceIntegrationTest {
         mockMvc.perform(post("/api/v1/complaints")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"title":"X","locationZone":"Y"}
+                                {"title":"X","locationZone":"Y","category":"PLUMBING","urgency":"MEDIUM"}
                                 """))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/complaints/summary"))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/complaints/{id}", complaintA.getId()))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(patch("/api/v1/complaints/{id}", complaintA.getId())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"category":"PLUMBING","status":"IN_PROGRESS","version":0}
+                                {"category":"PLUMBING","urgency":"HIGH","status":"IN_PROGRESS","version":0}
                                 """))
                 .andExpect(status().isUnauthorized());
 
@@ -303,7 +305,7 @@ class ComplaintSliceIntegrationTest {
     void residentSubmitDefaultsToPrimaryFlatAllowsOwnMultiFlatAndRejectsForeignFlat() throws Exception {
         String tokenA = login("res.a@test.local");
 
-        // Omitted flatId defaults to A-101 and forces UNCATEGORISED
+        // Omitted flatId defaults to A-101 and persists resident-chosen category and urgency
         mockMvc.perform(post("/api/v1/complaints")
                         .header("Authorization", "Bearer " + tokenA)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -312,16 +314,45 @@ class ComplaintSliceIntegrationTest {
                                   "title": "Water dripping",
                                   "description": "Pipe near sink",
                                   "locationZone": "Kitchen",
-                                  "category": "PLUMBING"
+                                  "category": "PLUMBING",
+                                  "urgency": "HIGH"
                                 }
                                 """))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.communityId").value(community1.getId()))
                 .andExpect(jsonPath("$.flatId").value(flatA.getId()))
                 .andExpect(jsonPath("$.flatLabel").value("A-101"))
-                .andExpect(jsonPath("$.category").value("UNCATEGORISED"))
+                .andExpect(jsonPath("$.category").value("PLUMBING"))
+                .andExpect(jsonPath("$.urgency").value("HIGH"))
                 .andExpect(jsonPath("$.status").value("OPEN"))
                 .andExpect(jsonPath("$.version").value(0));
+
+        // Resident cannot submit UNCATEGORISED or omit category/urgency
+        mockMvc.perform(post("/api/v1/complaints")
+                        .header("Authorization", "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "title": "No category",
+                                  "locationZone": "Kitchen",
+                                  "category": "UNCATEGORISED",
+                                  "urgency": "LOW"
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("INVALID_CATEGORY"));
+
+        mockMvc.perform(post("/api/v1/complaints")
+                        .header("Authorization", "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "title": "Missing fields",
+                                  "locationZone": "Kitchen"
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("VALIDATION_ERROR"));
 
         // Foreign flatId returns 404
         mockMvc.perform(post("/api/v1/complaints")
@@ -331,7 +362,9 @@ class ComplaintSliceIntegrationTest {
                                 {
                                   "flatId": %d,
                                   "title": "Spoofed flat",
-                                  "locationZone": "Kitchen"
+                                  "locationZone": "Kitchen",
+                                  "category": "PLUMBING",
+                                  "urgency": "MEDIUM"
                                 }
                                 """.formatted(flatB.getId())))
                 .andExpect(status().isNotFound())
@@ -346,12 +379,16 @@ class ComplaintSliceIntegrationTest {
                                 {
                                   "flatId": %d,
                                   "title": "Balcony latch loose",
-                                  "locationZone": "Balcony"
+                                  "locationZone": "Balcony",
+                                  "category": "AMENITIES",
+                                  "urgency": "LOW"
                                 }
                                 """.formatted(flatC.getId())))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.flatId").value(flatC.getId()))
-                .andExpect(jsonPath("$.flatLabel").value("C-303"));
+                .andExpect(jsonPath("$.flatLabel").value("C-303"))
+                .andExpect(jsonPath("$.category").value("AMENITIES"))
+                .andExpect(jsonPath("$.urgency").value("LOW"));
 
         // Zero-flat resident gets 403 NO_ACTIVE_FLAT on create and empty list on GET
         String noFlatToken = login("res.none@test.local");
@@ -359,7 +396,7 @@ class ComplaintSliceIntegrationTest {
                         .header("Authorization", "Bearer " + noFlatToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"title":"No flat issue","locationZone":"Lobby"}
+                                {"title":"No flat issue","locationZone":"Lobby","category":"HOUSEKEEPING","urgency":"MEDIUM"}
                                 """))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error").value("NO_ACTIVE_FLAT"));
@@ -380,7 +417,7 @@ class ComplaintSliceIntegrationTest {
                         .header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"title":"Duplicate test","locationZone":"Kitchen"}
+                                {"title":"Duplicate test","locationZone":"Kitchen","category":"PLUMBING","urgency":"MEDIUM"}
                                 """))
                 .andExpect(status().isCreated())
                 .andReturn();
@@ -391,7 +428,7 @@ class ComplaintSliceIntegrationTest {
                         .header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"title":"Duplicate test","locationZone":"Kitchen"}
+                                {"title":"Duplicate test","locationZone":"Kitchen","category":"PLUMBING","urgency":"MEDIUM"}
                                 """))
                 .andExpect(status().isCreated())
                 .andReturn();
@@ -406,7 +443,7 @@ class ComplaintSliceIntegrationTest {
                         .header("Idempotency-Key", "bad key!")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"title":"Bad key","locationZone":"Kitchen"}
+                                {"title":"Bad key","locationZone":"Kitchen","category":"PLUMBING","urgency":"MEDIUM"}
                                 """))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("INVALID_IDEMPOTENCY_KEY"));
@@ -447,14 +484,19 @@ class ComplaintSliceIntegrationTest {
                         .header("Authorization", "Bearer " + residentToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"category":"PLUMBING","status":"IN_PROGRESS","version":0}
+                                {"category":"PLUMBING","urgency":"HIGH","status":"IN_PROGRESS","version":0}
                                 """))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error").value("FORBIDDEN"));
+        mockMvc.perform(get("/api/v1/complaints/summary")
+                        .header("Authorization", "Bearer " + residentToken))
+                .andExpect(status().isForbidden());
 
         for (String email : new String[]{"guard@test.local", "staff@test.local", "committee@test.local"}) {
             String roleToken = login(email);
             mockMvc.perform(get("/api/v1/complaints").header("Authorization", "Bearer " + roleToken))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(get("/api/v1/complaints/summary").header("Authorization", "Bearer " + roleToken))
                     .andExpect(status().isForbidden());
             mockMvc.perform(get("/api/v1/complaints/{id}", complaintA.getId()).header("Authorization", "Bearer " + roleToken))
                     .andExpect(status().isForbidden());
@@ -462,14 +504,14 @@ class ComplaintSliceIntegrationTest {
                             .header("Authorization", "Bearer " + roleToken)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("""
-                                    {"title":"Denied","locationZone":"Gate"}
+                                    {"title":"Denied","locationZone":"Gate","category":"PARKING_SECURITY","urgency":"LOW"}
                                     """))
                     .andExpect(status().isForbidden());
             mockMvc.perform(patch("/api/v1/complaints/{id}", complaintA.getId())
                             .header("Authorization", "Bearer " + roleToken)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("""
-                                    {"category":"PLUMBING","status":"IN_PROGRESS","version":0}
+                                    {"category":"PLUMBING","urgency":"HIGH","status":"IN_PROGRESS","version":0}
                                     """))
                     .andExpect(status().isForbidden());
         }
@@ -497,7 +539,7 @@ class ComplaintSliceIntegrationTest {
                         .header("Authorization", "Bearer " + admin1)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"category":"PLUMBING","status":"IN_PROGRESS","version":0}
+                                {"category":"PLUMBING","urgency":"HIGH","status":"IN_PROGRESS","version":0}
                                 """))
                 .andExpect(status().isNotFound());
     }
@@ -511,7 +553,7 @@ class ComplaintSliceIntegrationTest {
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"category":"ELECTRICAL","status":"IN_PROGRESS"}
+                                {"category":"ELECTRICAL","urgency":"HIGH","status":"IN_PROGRESS"}
                                 """))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("VALIDATION_ERROR"));
@@ -521,18 +563,19 @@ class ComplaintSliceIntegrationTest {
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"category":"ELECTRICAL","status":"RESOLVED","version":0}
+                                {"category":"ELECTRICAL","urgency":"HIGH","status":"RESOLVED","version":0}
                                 """))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error").value("INVALID_STATUS_TRANSITION"));
 
-        // Valid OPEN -> IN_PROGRESS (v0 -> v1) with notes
+        // Valid OPEN -> IN_PROGRESS (v0 -> v1) with urgency change and notes
         mockMvc.perform(patch("/api/v1/complaints/{id}", complaintB.getId())
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
                                   "category": "ELECTRICAL",
+                                  "urgency": "HIGH",
                                   "status": "IN_PROGRESS",
                                   "resolutionNotes": "Assigned to electrician",
                                   "version": 0
@@ -540,6 +583,7 @@ class ComplaintSliceIntegrationTest {
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.category").value("ELECTRICAL"))
+                .andExpect(jsonPath("$.urgency").value("HIGH"))
                 .andExpect(jsonPath("$.status").value("IN_PROGRESS"))
                 .andExpect(jsonPath("$.resolutionNotes").value("Assigned to electrician"))
                 .andExpect(jsonPath("$.version").value(1));
@@ -549,7 +593,7 @@ class ComplaintSliceIntegrationTest {
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"category":"ELECTRICAL","status":"RESOLVED","version":0}
+                                {"category":"ELECTRICAL","urgency":"HIGH","status":"RESOLVED","version":0}
                                 """))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error").value("CONFLICT"));
@@ -559,7 +603,7 @@ class ComplaintSliceIntegrationTest {
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"category":"UNCATEGORISED","status":"IN_PROGRESS","version":1}
+                                {"category":"UNCATEGORISED","urgency":"HIGH","status":"IN_PROGRESS","version":1}
                                 """))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("INVALID_CATEGORY"));
@@ -569,9 +613,10 @@ class ComplaintSliceIntegrationTest {
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"category":"ELECTRICAL","status":"RESOLVED","version":1}
+                                {"category":"ELECTRICAL","urgency":"MEDIUM","status":"RESOLVED","version":1}
                                 """))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.urgency").value("MEDIUM"))
                 .andExpect(jsonPath("$.status").value("RESOLVED"))
                 .andExpect(jsonPath("$.resolutionNotes").value("Assigned to electrician"))
                 .andExpect(jsonPath("$.version").value(2));
@@ -581,7 +626,7 @@ class ComplaintSliceIntegrationTest {
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"category":"ELECTRICAL","status":"IN_PROGRESS","version":2}
+                                {"category":"ELECTRICAL","urgency":"MEDIUM","status":"IN_PROGRESS","version":2}
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("IN_PROGRESS"))
@@ -592,14 +637,14 @@ class ComplaintSliceIntegrationTest {
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"category":"ELECTRICAL","status":"RESOLVED","version":3}
+                                {"category":"ELECTRICAL","urgency":"LOW","status":"RESOLVED","version":3}
                                 """))
                 .andExpect(status().isOk());
         mockMvc.perform(patch("/api/v1/complaints/{id}", complaintB.getId())
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"category":"ELECTRICAL","status":"CLOSED","version":4}
+                                {"category":"ELECTRICAL","urgency":"LOW","status":"CLOSED","version":4}
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CLOSED"))
@@ -610,7 +655,7 @@ class ComplaintSliceIntegrationTest {
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"category":"ELECTRICAL","status":"OPEN","version":5}
+                                {"category":"ELECTRICAL","urgency":"LOW","status":"OPEN","version":5}
                                 """))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error").value("INVALID_STATUS_TRANSITION"));
@@ -621,16 +666,16 @@ class ComplaintSliceIntegrationTest {
         String adminToken = login("admin@test.local");
         String residentToken = login("res.a@test.local");
 
-        // Update complaintA to PLUMBING / IN_PROGRESS to test filters
+        // Update complaintA to PLUMBING / HIGH / IN_PROGRESS to test filters
         mockMvc.perform(patch("/api/v1/complaints/{id}", complaintA.getId())
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"category":"PLUMBING","status":"IN_PROGRESS","version":0}
+                                {"category":"PLUMBING","urgency":"HIGH","status":"IN_PROGRESS","version":0}
                                 """))
                 .andExpect(status().isOk());
 
-        mockMvc.perform(get("/api/v1/complaints?status=IN_PROGRESS&category=PLUMBING&page=-5&size=500")
+        mockMvc.perform(get("/api/v1/complaints?status=IN_PROGRESS&category=PLUMBING&urgency=HIGH&page=-5&size=500")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.page").value(0))
@@ -643,7 +688,7 @@ class ComplaintSliceIntegrationTest {
                         .header("Authorization", "Bearer " + residentToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"title":"Valid","description":"   ","locationZone":"Kitchen"}
+                                {"title":"Valid","description":"   ","locationZone":"Kitchen","category":"PLUMBING","urgency":"MEDIUM"}
                                 """))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("VALIDATION_ERROR"));
@@ -652,7 +697,7 @@ class ComplaintSliceIntegrationTest {
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"category":"PLUMBING","status":"OPEN","resolutionNotes":"   ","version":0}
+                                {"category":"PLUMBING","urgency":"MEDIUM","status":"OPEN","resolutionNotes":"   ","version":0}
                                 """))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("VALIDATION_ERROR"));
@@ -662,7 +707,7 @@ class ComplaintSliceIntegrationTest {
                         .header("Authorization", "Bearer " + residentToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"title":"%s","locationZone":"Kitchen"}
+                                {"title":"%s","locationZone":"Kitchen","category":"PLUMBING","urgency":"MEDIUM"}
                                 """.formatted("T".repeat(121))))
                 .andExpect(status().isBadRequest());
 
@@ -670,7 +715,7 @@ class ComplaintSliceIntegrationTest {
                         .header("Authorization", "Bearer " + residentToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"title":"Ok","description":"%s","locationZone":"Kitchen"}
+                                {"title":"Ok","description":"%s","locationZone":"Kitchen","category":"PLUMBING","urgency":"MEDIUM"}
                                 """.formatted("D".repeat(2001))))
                 .andExpect(status().isBadRequest());
 
@@ -678,7 +723,7 @@ class ComplaintSliceIntegrationTest {
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"category":"PLUMBING","status":"OPEN","resolutionNotes":"%s","version":0}
+                                {"category":"PLUMBING","urgency":"MEDIUM","status":"OPEN","resolutionNotes":"%s","version":0}
                                 """.formatted("N".repeat(2001))))
                 .andExpect(status().isBadRequest());
 
@@ -689,6 +734,11 @@ class ComplaintSliceIntegrationTest {
                 .andExpect(jsonPath("$.error").value("INVALID_PARAMETER"));
 
         mockMvc.perform(get("/api/v1/complaints?status=BOGUS")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("INVALID_PARAMETER"));
+
+        mockMvc.perform(get("/api/v1/complaints/summary?period=YEAR")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("INVALID_PARAMETER"));
@@ -704,7 +754,7 @@ class ComplaintSliceIntegrationTest {
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"category":"INVALID_CAT","status":"OPEN","version":0}
+                                {"category":"INVALID_CAT","urgency":"MEDIUM","status":"OPEN","version":0}
                                 """))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("INVALID_REQUEST_BODY"));
@@ -714,7 +764,7 @@ class ComplaintSliceIntegrationTest {
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"category":"PLUMBING","status":"IN_PROGRESS","version":0}
+                                {"category":"PLUMBING","urgency":"HIGH","status":"IN_PROGRESS","version":0}
                                 """))
                 .andExpect(status().isNotFound());
     }
@@ -737,11 +787,71 @@ class ComplaintSliceIntegrationTest {
                 .satisfies(ex -> assertThat(ex.getMessage()).containsIgnoringCase("chk_complaints_category"));
 
         assertThatThrownBy(() -> jdbcTemplate.update(
-                "INSERT INTO complaints (community_id, flat_id, created_by_user_id, title, location_zone, category, status, version, created_at, updated_at) VALUES (?, ?, ?, 'T', 'L', 'PLUMBING', 'BOGUS', 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+                "INSERT INTO complaints (community_id, flat_id, created_by_user_id, title, location_zone, category, urgency, status, version, created_at, updated_at) VALUES (?, ?, ?, 'T', 'L', 'PLUMBING', 'MEDIUM', 'BOGUS', 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
                 community1.getId(), flatA.getId(), resA.getId()
         ))
                 .isInstanceOf(DataAccessException.class)
                 .satisfies(ex -> assertThat(ex.getMessage()).containsIgnoringCase("chk_complaints_status"));
+
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                "INSERT INTO complaints (community_id, flat_id, created_by_user_id, title, location_zone, category, urgency, status, version, created_at, updated_at) VALUES (?, ?, ?, 'T', 'L', 'PLUMBING', 'CRITICAL', 'OPEN', 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+                community1.getId(), flatA.getId(), resA.getId()
+        ))
+                .isInstanceOf(DataAccessException.class)
+                .satisfies(ex -> assertThat(ex.getMessage()).containsIgnoringCase("chk_complaints_urgency"));
+    }
+
+    @Test
+    void adminSummaryAggregatesCountsByPeriodAndListsOpenIssuesByUrgencyWithTenantIsolation() throws Exception {
+        String admin1 = login("admin@test.local");
+        String admin2 = login("admin2@test.local");
+
+        // Update complaintA to PLUMBING / LOW / OPEN and complaintB to ELECTRICAL / HIGH / IN_PROGRESS
+        complaintA.setCategory(ComplaintCategory.PLUMBING);
+        complaintA.setUrgency(ComplaintUrgency.LOW);
+        complaintA.setStatus(ComplaintStatus.OPEN);
+        complaintRepository.saveAndFlush(complaintA);
+
+        complaintB.setCategory(ComplaintCategory.ELECTRICAL);
+        complaintB.setUrgency(ComplaintUrgency.HIGH);
+        complaintB.setStatus(ComplaintStatus.IN_PROGRESS);
+        complaintRepository.saveAndFlush(complaintB);
+
+        // Move complaintB back 40 days so it falls outside TODAY/WEEK/MONTH counts, yet remains in openIssues
+        Instant fortyDaysAgo = Instant.now().minusSeconds(40L * 24 * 3600);
+        jdbcTemplate.update(
+                "UPDATE complaints SET created_at = ? WHERE id = ?",
+                java.sql.Timestamp.from(fortyDaysAgo),
+                complaintB.getId()
+        );
+
+        // TODAY count for community1 includes complaintA only, while openIssues includes both (HIGH first)
+        mockMvc.perform(get("/api/v1/complaints/summary?period=TODAY")
+                        .header("Authorization", "Bearer " + admin1))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.period").value("TODAY"))
+                .andExpect(jsonPath("$.timezone").value("UTC"))
+                .andExpect(jsonPath("$.totalCount").value(1))
+                .andExpect(jsonPath("$.byCategory.PLUMBING").value(1))
+                .andExpect(jsonPath("$.byCategory.ELECTRICAL").value(0))
+                .andExpect(jsonPath("$.byStatus.OPEN").value(1))
+                .andExpect(jsonPath("$.byStatus.IN_PROGRESS").value(0))
+                .andExpect(jsonPath("$.byUrgency.LOW").value(1))
+                .andExpect(jsonPath("$.byUrgency.MEDIUM").value(0))
+                .andExpect(jsonPath("$.byUrgency.HIGH").value(0))
+                .andExpect(jsonPath("$.openCount").value(2))
+                .andExpect(jsonPath("$.openIssues[0].id").value(complaintB.getId()))
+                .andExpect(jsonPath("$.openIssues[0].urgency").value("HIGH"))
+                .andExpect(jsonPath("$.openIssues[1].id").value(complaintA.getId()))
+                .andExpect(jsonPath("$.openIssues[1].urgency").value("LOW"));
+
+        // Community2 sees only its own 1 complaint
+        mockMvc.perform(get("/api/v1/complaints/summary?period=MONTH")
+                        .header("Authorization", "Bearer " + admin2))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalCount").value(1))
+                .andExpect(jsonPath("$.openCount").value(1))
+                .andExpect(jsonPath("$.openIssues[0].id").value(complaintOtherCommunity.getId()));
     }
 
     @Test
@@ -836,7 +946,8 @@ class ComplaintSliceIntegrationTest {
         c.setTitle(title);
         c.setDescription("Fake test complaint for " + flat.displayLabel());
         c.setLocationZone(zone);
-        c.setCategory(ComplaintCategory.UNCATEGORISED);
+        c.setCategory(ComplaintCategory.PLUMBING);
+        c.setUrgency(ComplaintUrgency.MEDIUM);
         c.setStatus(ComplaintStatus.OPEN);
         return complaintRepository.save(c);
     }

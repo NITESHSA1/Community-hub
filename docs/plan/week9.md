@@ -1,3 +1,5 @@
+﻿> **SUPERSEDED (efactor/remove-ml, 2026-12-27):** All ML/AI model designs, sidecar (ml/ / ml-service/), experiment logs, LLM/RAG proposals, and metrics in this historical planning document are **superseded and removed**. Residents now pick complaint category and urgency directly, and admins view a deterministic SQL summary (no LLM). See the Decision Record in [docs/architecture.md](../architecture.md#65-decision-record-removal-of-ml-complaint-classifier-ml).
+
 | **WEEK 9 DELIVERABLE  •  PRODUCTION READINESS**<br>**CommunityHub: Failure-Mode Testing & Monitoring Checklist**<br>FMEA Chaos Stress Tests, Circuit-Breaker Fallbacks, Input Guardrails, Structured Logging & SLA Telemetry |
 | --- |
 | **Team 3: Gautham (Resilience/Backend) • Nitesh Gujjari (ML Guardrails) • M Rikesh (UI Error States) • K Nikitha (Chaos QA)** |
