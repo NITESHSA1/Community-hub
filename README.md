@@ -135,6 +135,62 @@ Endpoints currently implemented:
 - `GET /api/v1/complaints/{id}` (`ADMIN` community-scoped / `RESIDENT` own flats; returns `404` for other flats)
 - `PATCH /api/v1/complaints/{id}` (`ADMIN`, optimistic-lock `version` check & status transition enforcement)
 
+### Windows Setup (Local MySQL 8, Port `8082`)
+If Docker is unavailable on Windows and MySQL 8 is installed locally (`MySQL80` service):
+
+1. **Create `.env` and `frontend/.env.local`** (never commit either file):
+   - Copy `.env.example` to `.env`, set local-only passwords, a 256-bit Base64 `JWT_SECRET`, `DEMO_USER_PASSWORD`, `SPRING_PROFILES_ACTIVE=dev`, `SERVER_PORT=8082`, and `CORS_ALLOWED_ORIGINS=http://localhost:5173`.
+   - Create `frontend/.env.local` with:
+     ```dotenv
+     VITE_API_BASE_URL=http://localhost:8082
+     ```
+   - *(Port `8082` avoids conflicts with services that commonly occupy `8080`/`8081` on Windows, such as Oracle `TNSLSNR` or `PEMHTTPD-x64`.)*
+
+2. **Ensure the `communityhub` database and `communityhub_app` user exist in MySQL 8** (run in PowerShell; reads `DB_PASSWORD` from `.env` and prompts invisibly for the MySQL `root` password):
+   ```powershell
+   $envLine = Get-Content .\.env -Encoding UTF8 | Where-Object { $_ -match '^DB_PASSWORD=' } | Select-Object -First 1
+   $dbPass = $envLine.Substring('DB_PASSWORD='.Length).Trim()
+   if ($dbPass.Length -ge 2 -and (($dbPass.StartsWith('"') -and $dbPass.EndsWith('"')) -or ($dbPass.StartsWith("'") -and $dbPass.EndsWith("'")))) {
+     $dbPass = $dbPass.Substring(1, $dbPass.Length - 2)
+   }
+   $esc = $dbPass.Replace('\', '\\').Replace("'", "''")
+   $sql = @"
+   CREATE DATABASE IF NOT EXISTS communityhub CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+   CREATE USER IF NOT EXISTS 'communityhub_app'@'localhost' IDENTIFIED BY '$esc';
+   ALTER USER 'communityhub_app'@'localhost' IDENTIFIED BY '$esc';
+   CREATE USER IF NOT EXISTS 'communityhub_app'@'127.0.0.1' IDENTIFIED BY '$esc';
+   ALTER USER 'communityhub_app'@'127.0.0.1' IDENTIFIED BY '$esc';
+   GRANT ALL PRIVILEGES ON communityhub.* TO 'communityhub_app'@'localhost';
+   GRANT ALL PRIVILEGES ON communityhub.* TO 'communityhub_app'@'127.0.0.1';
+   FLUSH PRIVILEGES;
+   "@
+   $rootSec = Read-Host -Prompt 'MySQL root password' -AsSecureString
+   $rootBstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($rootSec)
+   try {
+     $env:MYSQL_PWD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($rootBstr)
+     $sql | & 'C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe' -h 127.0.0.1 -P 3306 -u root
+   } finally {
+     [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($rootBstr)
+     $env:MYSQL_PWD = $null
+     Remove-Variable dbPass, esc, sql, rootSec -ErrorAction SilentlyContinue
+   }
+   ```
+
+3. **Start the backend with `scripts/run-backend.ps1`** (loads `.env` without printing values and overrides any stale `SERVER_PORT` left in your shell, defaulting to `8082`):
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\run-backend.ps1 -DryRun  # optional check
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\run-backend.ps1
+   ```
+   Health check: `GET http://localhost:8082/api/v1/health` (Flyway `V1`–`V3` and dev-only `@example.test` demo accounts seed automatically when `users` is empty and `DEMO_USER_PASSWORD` is set).
+
+4. **Start the frontend** (in a second terminal):
+   ```powershell
+   cd frontend
+   npm install
+   npm run dev
+   ```
+   Open `http://localhost:5173`. Demo accounts seeded under `SPRING_PROFILES_ACTIVE=dev` use the password from `DEMO_USER_PASSWORD` in `.env`: `resident.a101@example.test`, `resident.b202@example.test`, `admin@example.test`, `guard@example.test`.
+
 ### 4. Run the ML Service (`ml/`)
 ```bash
 cd ml
