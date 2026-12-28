@@ -34,6 +34,7 @@ import org.springframework.transaction.annotation.Transactional;
 import javax.crypto.SecretKey;
 import java.time.Instant;
 import java.util.Date;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -93,6 +94,7 @@ class ComplaintSliceIntegrationTest {
     @Value("${app.jwt.audience}")
     private String jwtAudience;
 
+    private String suffix;
     private CommunityEntity community1;
     private CommunityEntity community2;
     private FlatEntity flatA;
@@ -105,28 +107,29 @@ class ComplaintSliceIntegrationTest {
     @BeforeEach
     void setUp() {
         loginRateLimiter.reset();
+        suffix = UUID.randomUUID().toString().substring(0, 8);
         String hash = passwordEncoder.encode(TEST_SECRET);
 
-        community1 = saveCommunity("Community One");
-        community2 = saveCommunity("Community Two");
+        community1 = saveCommunity("Community One " + suffix);
+        community2 = saveCommunity("Community Two " + suffix);
 
         flatA = saveFlat(community1, "A", "101", 1);
         flatB = saveFlat(community1, "B", "202", 2);
         flatC = saveFlat(community1, "C", "303", 3);
         FlatEntity flatOther = saveFlat(community2, "A", "101", 1); // same tower/number allowed in other community
 
-        saveUser(community1, "admin@test.local", "Test Admin", Role.ADMIN, hash, true);
-        UserEntity residentA = saveUser(community1, "res.a@test.local", "Resident A", Role.RESIDENT, hash, true);
-        UserEntity residentB = saveUser(community1, "res.b@test.local", "Resident B", Role.RESIDENT, hash, true);
-        UserEntity residentMulti = saveUser(community1, "res.multi@test.local", "Resident Multi", Role.RESIDENT, hash, true);
-        saveUser(community1, "res.none@test.local", "Resident No Flat", Role.RESIDENT, hash, true);
-        saveUser(community1, "res.inactive@test.local", "Inactive User", Role.RESIDENT, hash, false);
-        saveUser(community1, "guard@test.local", "Test Guard", Role.GUARD, hash, true);
-        saveUser(community1, "staff@test.local", "Test Staff", Role.STAFF, hash, true);
-        saveUser(community1, "committee@test.local", "Test Committee", Role.COMMITTEE, hash, true);
+        saveUser(community1, email("admin"), "Test Admin", Role.ADMIN, hash, true);
+        UserEntity residentA = saveUser(community1, email("res.a"), "Resident A", Role.RESIDENT, hash, true);
+        UserEntity residentB = saveUser(community1, email("res.b"), "Resident B", Role.RESIDENT, hash, true);
+        UserEntity residentMulti = saveUser(community1, email("res.multi"), "Resident Multi", Role.RESIDENT, hash, true);
+        saveUser(community1, email("res.none"), "Resident No Flat", Role.RESIDENT, hash, true);
+        saveUser(community1, email("res.inactive"), "Inactive User", Role.RESIDENT, hash, false);
+        saveUser(community1, email("guard"), "Test Guard", Role.GUARD, hash, true);
+        saveUser(community1, email("staff"), "Test Staff", Role.STAFF, hash, true);
+        saveUser(community1, email("committee"), "Test Committee", Role.COMMITTEE, hash, true);
 
-        saveUser(community2, "admin2@test.local", "Admin Two", Role.ADMIN, hash, true);
-        UserEntity residentOther = saveUser(community2, "res.other@test.local", "Resident Other", Role.RESIDENT, hash, true);
+        saveUser(community2, email("admin2"), "Admin Two", Role.ADMIN, hash, true);
+        UserEntity residentOther = saveUser(community2, email("res.other"), "Resident Other", Role.RESIDENT, hash, true);
 
         linkFlat(residentA, flatA, OccupancyType.OWNER, true);
         linkFlat(residentB, flatB, OccupancyType.TENANT, true);
@@ -144,8 +147,8 @@ class ComplaintSliceIntegrationTest {
         MvcResult result = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"email":"res.a@test.local","password":"%s"}
-                                """.formatted(TEST_SECRET)))
+                                {"email":"%s","password":"%s"}
+                                """.formatted(email("res.a"), TEST_SECRET)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accessToken").isNotEmpty())
                 .andExpect(jsonPath("$.tokenType").value("Bearer"))
@@ -162,8 +165,8 @@ class ComplaintSliceIntegrationTest {
         mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"email":"res.a@test.local","password":"wrong-password"}
-                                """))
+                                {"email":"%s","password":"wrong-password"}
+                                """.formatted(email("res.a"))))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error").value("INVALID_CREDENTIALS"))
                 .andExpect(jsonPath("$.correlationId").isNotEmpty());
@@ -171,8 +174,8 @@ class ComplaintSliceIntegrationTest {
         mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"email":"nobody@test.local","password":"wrong-password"}
-                                """))
+                                {"email":"%s","password":"wrong-password"}
+                                """.formatted(email("nobody"))))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error").value("INVALID_CREDENTIALS"));
 
@@ -188,8 +191,8 @@ class ComplaintSliceIntegrationTest {
         mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"email":"res.a@test.local","password":"%s"}
-                                """.formatted(tooLongPass)))
+                                {"email":"%s","password":"%s"}
+                                """.formatted(email("res.a"), tooLongPass)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("VALIDATION_ERROR"));
 
@@ -208,13 +211,13 @@ class ComplaintSliceIntegrationTest {
         mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"email":"res.inactive@test.local","password":"%s"}
-                                """.formatted(TEST_SECRET)))
+                                {"email":"%s","password":"%s"}
+                                """.formatted(email("res.inactive"), TEST_SECRET)))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error").value("INVALID_CREDENTIALS"));
 
-        String token = login("res.a@test.local");
-        UserEntity user = userRepository.findByEmailIgnoreCase("res.a@test.local").orElseThrow();
+        String token = login(email("res.a"));
+        UserEntity user = userRepository.findByEmailIgnoreCase(email("res.a")).orElseThrow();
         user.setActive(false);
         userRepository.saveAndFlush(user);
 
@@ -230,12 +233,12 @@ class ComplaintSliceIntegrationTest {
 
     @Test
     void authMeReturnsCurrentUserAndRejectsUnauthenticatedAndBadTokens() throws Exception {
-        String token = login("res.multi@test.local");
+        String token = login(email("res.multi"));
 
         mockMvc.perform(get("/api/v1/auth/me")
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.email").value("res.multi@test.local"))
+                .andExpect(jsonPath("$.email").value(email("res.multi")))
                 .andExpect(jsonPath("$.communityId").value(community1.getId()))
                 .andExpect(jsonPath("$.flatIds.length()").value(2));
 
@@ -263,7 +266,7 @@ class ComplaintSliceIntegrationTest {
 
         // Signed token missing role claim must return 401 (not 500)
         SecretKey key = Keys.hmacShaKeyFor(Decoders.BASE64.decode(jwtSecret));
-        UserEntity resA = userRepository.findByEmailIgnoreCase("res.a@test.local").orElseThrow();
+        UserEntity resA = userRepository.findByEmailIgnoreCase(email("res.a")).orElseThrow();
         String missingRoleToken = Jwts.builder()
                 .issuer(jwtIssuer).audience().add(jwtAudience).and()
                 .subject(String.valueOf(resA.getId()))
@@ -303,7 +306,7 @@ class ComplaintSliceIntegrationTest {
 
     @Test
     void residentSubmitDefaultsToPrimaryFlatAllowsOwnMultiFlatAndRejectsForeignFlat() throws Exception {
-        String tokenA = login("res.a@test.local");
+        String tokenA = login(email("res.a"));
 
         // Omitted flatId defaults to A-101 and persists resident-chosen category and urgency
         mockMvc.perform(post("/api/v1/complaints")
@@ -371,7 +374,7 @@ class ComplaintSliceIntegrationTest {
                 .andExpect(jsonPath("$.error").value("NOT_FOUND"));
 
         // Multi-flat resident can choose their second flat C-303
-        String multiToken = login("res.multi@test.local");
+        String multiToken = login(email("res.multi"));
         mockMvc.perform(post("/api/v1/complaints")
                         .header("Authorization", "Bearer " + multiToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -391,7 +394,7 @@ class ComplaintSliceIntegrationTest {
                 .andExpect(jsonPath("$.urgency").value("LOW"));
 
         // Zero-flat resident gets 403 NO_ACTIVE_FLAT on create and empty list on GET
-        String noFlatToken = login("res.none@test.local");
+        String noFlatToken = login(email("res.none"));
         mockMvc.perform(post("/api/v1/complaints")
                         .header("Authorization", "Bearer " + noFlatToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -409,7 +412,7 @@ class ComplaintSliceIntegrationTest {
 
     @Test
     void idempotencyKeyPreventsDuplicateComplaintsAndCorsAllowsHeader() throws Exception {
-        String tokenA = login("res.a@test.local");
+        String tokenA = login(email("res.a"));
         String key = "idem-test-key-001";
         long countBefore = complaintRepository.count();
 
@@ -460,7 +463,7 @@ class ComplaintSliceIntegrationTest {
 
     @Test
     void residentGets404ForOtherFlatAndNonexistentComplaint() throws Exception {
-        String tokenA = login("res.a@test.local");
+        String tokenA = login(email("res.a"));
 
         mockMvc.perform(get("/api/v1/complaints/{id}", complaintA.getId())
                         .header("Authorization", "Bearer " + tokenA))
@@ -480,7 +483,7 @@ class ComplaintSliceIntegrationTest {
 
     @Test
     void guardStaffAndCommitteeAreDeniedComplaintAccessAndResidentCannotPatch() throws Exception {
-        String residentToken = login("res.a@test.local");
+        String residentToken = login(email("res.a"));
         mockMvc.perform(patch("/api/v1/complaints/{id}", complaintA.getId())
                         .header("Authorization", "Bearer " + residentToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -493,8 +496,8 @@ class ComplaintSliceIntegrationTest {
                         .header("Authorization", "Bearer " + residentToken))
                 .andExpect(status().isForbidden());
 
-        for (String email : new String[]{"guard@test.local", "staff@test.local", "committee@test.local"}) {
-            String roleToken = login(email);
+        for (String emailAddr : new String[]{email("guard"), email("staff"), email("committee")}) {
+            String roleToken = login(emailAddr);
             mockMvc.perform(get("/api/v1/complaints").header("Authorization", "Bearer " + roleToken))
                     .andExpect(status().isForbidden());
             mockMvc.perform(get("/api/v1/complaints/summary").header("Authorization", "Bearer " + roleToken))
@@ -520,8 +523,8 @@ class ComplaintSliceIntegrationTest {
 
     @Test
     void communityIsolationPreventsAdminReadingOrUpdatingAnotherCommunity() throws Exception {
-        String admin1 = login("admin@test.local");
-        String admin2 = login("admin2@test.local");
+        String admin1 = login(email("admin"));
+        String admin2 = login(email("admin2"));
 
         mockMvc.perform(get("/api/v1/complaints").header("Authorization", "Bearer " + admin1))
                 .andExpect(status().isOk())
@@ -547,7 +550,7 @@ class ComplaintSliceIntegrationTest {
 
     @Test
     void adminUpdateEnforcesVersionStateMachineNotesPreservationAndCategoryRule() throws Exception {
-        String adminToken = login("admin@test.local");
+        String adminToken = login(email("admin"));
 
         // Missing version -> 400
         mockMvc.perform(patch("/api/v1/complaints/{id}", complaintB.getId())
@@ -664,8 +667,8 @@ class ComplaintSliceIntegrationTest {
 
     @Test
     void filtersPaginationSortingAndErrorHandlersReturnCorrectStatuses() throws Exception {
-        String adminToken = login("admin@test.local");
-        String residentToken = login("res.a@test.local");
+        String adminToken = login(email("admin"));
+        String residentToken = login(email("res.a"));
 
         // Update complaintA to PLUMBING / HIGH / IN_PROGRESS to test filters
         mockMvc.perform(patch("/api/v1/complaints/{id}", complaintA.getId())
@@ -779,7 +782,7 @@ class ComplaintSliceIntegrationTest {
                 .isInstanceOf(DataAccessException.class)
                 .satisfies(ex -> assertThat(ex.getMessage()).containsIgnoringCase("chk_flats_status"));
 
-        UserEntity resA = userRepository.findByEmailIgnoreCase("res.a@test.local").orElseThrow();
+        UserEntity resA = userRepository.findByEmailIgnoreCase(email("res.a")).orElseThrow();
         assertThatThrownBy(() -> jdbcTemplate.update(
                 "INSERT INTO complaints (community_id, flat_id, created_by_user_id, title, location_zone, category, status, version, created_at, updated_at) VALUES (?, ?, ?, 'T', 'L', 'INVALID', 'OPEN', 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
                 community1.getId(), flatA.getId(), resA.getId()
@@ -804,8 +807,8 @@ class ComplaintSliceIntegrationTest {
 
     @Test
     void adminSummaryAggregatesCountsByPeriodAndListsOpenIssuesByUrgencyWithTenantIsolation() throws Exception {
-        String admin1 = login("admin@test.local");
-        String admin2 = login("admin2@test.local");
+        String admin1 = login(email("admin"));
+        String admin2 = login(email("admin2"));
 
         // Update complaintA to PLUMBING / LOW / OPEN and complaintB to ELECTRICAL / HIGH / IN_PROGRESS
         complaintA.setCategory(ComplaintCategory.PLUMBING);
@@ -874,6 +877,10 @@ class ComplaintSliceIntegrationTest {
                                 """))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.error").value("TOO_MANY_REQUESTS"));
+    }
+
+    private String email(String localPart) {
+        return localPart + "." + suffix + "@test.local";
     }
 
     private String login(String email) throws Exception {

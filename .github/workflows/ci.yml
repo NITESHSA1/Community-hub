@@ -104,7 +104,7 @@ jobs:
           SPRING_DATASOURCE_PASSWORD="$DB_PASSWORD" \
           SPRING_DATASOURCE_DRIVER_CLASS_NAME="com.mysql.cj.jdbc.Driver" \
           APP_JWT_SECRET="$JWT_SECRET" \
-          mvn -B test -Dtest=ComplaintSliceIntegrationTest,HealthControllerTest
+          mvn -B test -Dtest=HealthControllerTest,ComplaintSliceIntegrationTest,VisitorSliceIntegrationTest,VisitorWebSocketIntegrationTest,NotificationSliceIntegrationTest,NotificationWebSocketIntegrationTest,AnnouncementSliceIntegrationTest
 
           # Verify packaged JAR boots cleanly with Flyway migrations against MySQL 8
           java -jar target/*.jar --server.port=18080 &

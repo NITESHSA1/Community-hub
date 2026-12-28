@@ -157,14 +157,12 @@ class VisitorSliceIntegrationTest {
                 community1.getId(),
                 community2.getId()
         );
-        if (!createdVisitorIds.isEmpty()) {
-            jdbcTemplate.update(
-                    "DELETE FROM visitors WHERE community_id IN (?, ?)",
-                    community1.getId(),
-                    community2.getId()
-            );
-            createdVisitorIds.clear();
-        }
+        jdbcTemplate.update(
+                "DELETE FROM visitors WHERE community_id IN (?, ?)",
+                community1.getId(),
+                community2.getId()
+        );
+        createdVisitorIds.clear();
         jdbcTemplate.update(
                 "DELETE FROM notifications WHERE community_id IN (?, ?)",
                 community1.getId(),
