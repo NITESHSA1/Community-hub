@@ -9,16 +9,17 @@ import {
 } from '../api';
 import {
   formatRemainingSeconds,
-  visitorStatusBadgeClass,
   visitorStatusLabel,
   type FlatOption,
   type NotificationEventEnvelope,
   type UserSummary,
   type VisitorDto,
   type VisitorEventEnvelope,
+  type VisitorStatus,
 } from '../types';
 import { connectStompDestinations, type WsConnectionStatus } from '../ws';
 import { AnnouncementsPanel } from './AnnouncementsPanel';
+import { NeoWindow } from './NeoWindow';
 import { NotificationBell } from './NotificationBell';
 
 interface GuardViewProps {
@@ -43,6 +44,19 @@ function mergeVisitor(list: VisitorDto[], incoming: VisitorDto): VisitorDto[] {
     return copy;
   }
   return [incoming, ...list].slice(0, DEFAULT_PAGE_SIZE);
+}
+
+function neoVisitorBadgeClass(status: VisitorStatus): string {
+  switch (status) {
+    case 'PENDING':
+      return 'bg-[#FFE500]';
+    case 'APPROVED':
+      return 'bg-[#22D3C5]';
+    case 'REJECTED':
+      return 'bg-[#FF6B6B]';
+    case 'EXPIRED_NO_REPLY':
+      return 'bg-[#FF6B6B]';
+  }
 }
 
 export function GuardView({ token, user, onLogout }: GuardViewProps) {
@@ -264,28 +278,29 @@ export function GuardView({ token, user, onLogout }: GuardViewProps) {
 
   const wsLabel =
     wsStatus === 'connected' ? 'Live' : wsStatus === 'reconnecting' ? 'Reconnecting' : 'Connecting';
-  const wsDotClass =
+  const wsClass =
     wsStatus === 'connected'
-      ? 'bg-emerald-500'
+      ? 'bg-[#22D3C5]'
       : wsStatus === 'reconnecting'
-        ? 'bg-amber-500'
-        : 'bg-slate-400';
+        ? 'bg-[#FFE500]'
+        : 'bg-[#E9E6DC]';
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="sticky top-0 z-10 border-b border-slate-200 bg-white">
+    <div className="neo-page min-h-screen">
+      <header className="border-b-[3px] border-black bg-white">
         <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3 px-4 py-3.5">
           <div className="min-w-0">
-            <p className="text-xs font-medium text-teal-700">CommunityHub gate</p>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="truncate text-lg font-bold text-slate-900">{user.fullName}</h1>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs font-medium text-slate-700">
-                <span className={`h-2 w-2 rounded-full ${wsDotClass}`} aria-hidden="true" />
-                {wsLabel}
+              <span className="inline-block border-2 border-black bg-[#FFE500] px-2 py-0.5 text-xs font-black text-black">
+                CommunityHub · Gate
               </span>
+              <span className={`neo-tag ${wsClass}`}>{wsLabel}</span>
             </div>
+            <h1 className="mt-1 truncate text-xl font-black tracking-tight text-black">
+              {user.fullName}
+            </h1>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <NotificationBell
               token={token}
               onAuthError={onLogout}
@@ -295,7 +310,7 @@ export function GuardView({ token, user, onLogout }: GuardViewProps) {
             <button
               type="button"
               onClick={onLogout}
-              className="min-h-[44px] rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-100"
+              className="neo-btn bg-white px-4 text-sm"
             >
               Sign out
             </button>
@@ -303,240 +318,254 @@ export function GuardView({ token, user, onLogout }: GuardViewProps) {
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl space-y-6 px-4 py-6">
-        <nav aria-label="Guard sections" className="flex gap-2 border-b border-slate-200">
-          <button
-            type="button"
-            onClick={() => setActiveTab('visitors')}
-            className={`min-h-[44px] border-b-2 px-4 text-sm font-semibold ${
-              activeTab === 'visitors'
-                ? 'border-teal-700 text-teal-800'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
-            }`}
+      <main className="mx-auto max-w-3xl space-y-6 px-4 pb-24 pt-6 sm:pb-10">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <h2 className="neo-display text-3xl text-black sm:text-4xl">
+            Gate{' '}
+            <mark className="neo-highlight bg-[#22D3C5] text-black">
+              {activeTab === 'visitors' ? 'desk' : 'notices'}
+            </mark>
+          </h2>
+
+          {/* Single responsive nav: top tabs on desktop, fixed bottom bar on phones */}
+          <nav
+            aria-label="Guard sections"
+            className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-2 gap-2 border-t-[3px] border-black bg-white p-2 sm:static sm:flex sm:gap-2.5 sm:border-t-0 sm:bg-transparent sm:p-0"
           >
-            Visitors
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('announcements')}
-            className={`min-h-[44px] border-b-2 px-4 text-sm font-semibold ${
-              activeTab === 'announcements'
-                ? 'border-teal-700 text-teal-800'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Announcements
-          </button>
-        </nav>
+            <button
+              type="button"
+              aria-current={activeTab === 'visitors' ? 'page' : undefined}
+              onClick={() => setActiveTab('visitors')}
+              className={`neo-btn px-4 text-sm ${
+                activeTab === 'visitors' ? 'bg-[#FFE500]' : 'bg-white'
+              }`}
+            >
+              Visitors
+            </button>
+            <button
+              type="button"
+              aria-current={activeTab === 'announcements' ? 'page' : undefined}
+              onClick={() => setActiveTab('announcements')}
+              className={`neo-btn px-4 text-sm ${
+                activeTab === 'announcements' ? 'bg-[#FFE500]' : 'bg-white'
+              }`}
+            >
+              Announcements
+            </button>
+          </nav>
+        </div>
 
         {activeTab === 'announcements' ? (
           <AnnouncementsPanel token={token} canPost={false} onAuthError={onLogout} />
         ) : (
           <>
-        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h2 className="text-base font-semibold text-slate-900">Register visitor</h2>
-          <p className="mt-1 text-sm text-slate-600">
-            Send a live approval request to the resident of the destination flat.
-          </p>
-
-          <form onSubmit={handleSubmit} className="mt-4 space-y-4" noValidate>
-            <div>
-              <label htmlFor="vis-name" className="block text-sm font-medium text-slate-700">
-                Visitor name
-              </label>
-              <input
-                id="vis-name"
-                type="text"
-                maxLength={120}
-                value={visitorName}
-                onChange={(e) => setVisitorName(e.target.value)}
-                placeholder="e.g. Ravi Kumar"
-                className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-base text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100"
-                required
-              />
-            </div>
-
-            <div>
-              <label htmlFor="vis-purpose" className="block text-sm font-medium text-slate-700">
-                Purpose
-              </label>
-              <input
-                id="vis-purpose"
-                type="text"
-                maxLength={120}
-                value={purpose}
-                onChange={(e) => setPurpose(e.target.value)}
-                placeholder="e.g. Package delivery"
-                className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-base text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100"
-                required
-              />
-              <div className="mt-2 flex flex-wrap gap-2">
-                {PURPOSE_PRESETS.map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => setPurpose(preset)}
-                    className={`min-h-[44px] rounded-lg border px-3.5 text-sm font-medium ${
-                      purpose === preset
-                        ? 'border-teal-700 bg-teal-50 text-teal-800'
-                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                    }`}
-                  >
-                    {preset}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="vis-flat" className="block text-sm font-medium text-slate-700">
-                Flat
-              </label>
-              <select
-                id="vis-flat"
-                value={flatId}
-                onChange={(e) => setFlatId(e.target.value)}
-                className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-base text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100"
-                required
-              >
-                {flats.length === 0 && <option value="">No flats available</option>}
-                {flats.map((flat) => (
-                  <option key={flat.id} value={String(flat.id)}>
-                    {flat.label}
-                  </option>
-                ))}
-              </select>
-              {flatsError && (
-                <p role="alert" className="mt-1 text-sm text-red-700">
-                  {flatsError}
+            <NeoWindow title="gate-entry" accent="turquoise">
+              <div className="p-4 sm:p-5">
+                <h2 className="text-xl font-black tracking-tight text-black">Register visitor</h2>
+                <p className="mt-1 text-sm font-medium text-black/80">
+                  Send a live approval request to the resident of the destination flat.
                 </p>
-              )}
-            </div>
 
-            {submitError && (
+                <form onSubmit={handleSubmit} className="mt-4 space-y-4" noValidate>
+                  <div>
+                    <label htmlFor="vis-name" className="block text-sm font-extrabold text-black">
+                      Visitor name
+                    </label>
+                    <input
+                      id="vis-name"
+                      type="text"
+                      maxLength={120}
+                      value={visitorName}
+                      onChange={(e) => setVisitorName(e.target.value)}
+                      placeholder="e.g. Ravi Kumar"
+                      className="neo-input mt-1 w-full px-3 text-base"
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="vis-purpose" className="block text-sm font-extrabold text-black">
+                      Purpose
+                    </label>
+                    <input
+                      id="vis-purpose"
+                      type="text"
+                      maxLength={120}
+                      value={purpose}
+                      onChange={(e) => setPurpose(e.target.value)}
+                      placeholder="e.g. Package delivery"
+                      className="neo-input mt-1 w-full px-3 text-base"
+                      required
+                    />
+                    <div className="mt-2.5 flex flex-wrap gap-2">
+                      {PURPOSE_PRESETS.map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setPurpose(preset)}
+                          className={`neo-btn px-3.5 text-sm shadow-[3px_3px_0_#000] ${
+                            purpose === preset ? 'bg-[#FFE500]' : 'bg-[#E9E6DC]'
+                          }`}
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label htmlFor="vis-flat" className="block text-sm font-extrabold text-black">
+                      Flat
+                    </label>
+                    <select
+                      id="vis-flat"
+                      value={flatId}
+                      onChange={(e) => setFlatId(e.target.value)}
+                      className="neo-input mt-1 w-full px-3 text-base"
+                      required
+                    >
+                      {flats.length === 0 && <option value="">No flats available</option>}
+                      {flats.map((flat) => (
+                        <option key={flat.id} value={String(flat.id)}>
+                          {flat.label}
+                        </option>
+                      ))}
+                    </select>
+                    {flatsError && (
+                      <p role="alert" className="mt-1 text-sm font-bold text-black">
+                        {flatsError}
+                      </p>
+                    )}
+                  </div>
+
+                  {submitError && (
+                    <div
+                      role="alert"
+                      className="border-[2.5px] border-black bg-[#FF6B6B] px-3 py-2 text-sm font-bold text-black"
+                    >
+                      {submitError}
+                    </div>
+                  )}
+                  {notice && (
+                    <div
+                      role={noticeTone === 'alert' ? 'alert' : 'status'}
+                      className={`border-[2.5px] border-black px-3 py-2 text-sm font-black text-black ${
+                        noticeTone === 'alert' ? 'bg-[#FF6B6B]' : 'bg-[#22D3C5]'
+                      }`}
+                    >
+                      {notice}
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={submitting || flats.length === 0}
+                    className="neo-btn w-full bg-[#FFE500] px-5 text-sm sm:w-auto"
+                  >
+                    {submitting ? 'Sending request...' : 'Register visitor'}
+                  </button>
+                </form>
+              </div>
+            </NeoWindow>
+
+            {loadError && (
               <div
                 role="alert"
-                className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+                className="border-[3px] border-black bg-[#FF6B6B] px-4 py-2.5 text-sm font-bold text-black shadow-[4px_4px_0_#000]"
               >
-                {submitError}
-              </div>
-            )}
-            {notice && (
-              <div
-                role={noticeTone === 'alert' ? 'alert' : 'status'}
-                className={`rounded-lg border px-3 py-2 text-sm ${
-                  noticeTone === 'alert'
-                    ? 'border-rose-200 bg-rose-50 font-medium text-rose-800'
-                    : 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                }`}
-              >
-                {notice}
+                {loadError}
               </div>
             )}
 
-            <button
-              type="submit"
-              disabled={submitting || flats.length === 0}
-              className="min-h-[44px] w-full rounded-lg bg-teal-700 px-5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60 sm:w-auto"
+            <NeoWindow
+              title={loading ? 'visitor-log' : `visitor-log (${totalElements} total)`}
+              accent="yellow"
             >
-              {submitting ? 'Sending request...' : 'Register visitor'}
-            </button>
-          </form>
-        </section>
+              <div className="flex items-center justify-between border-b-2 border-black bg-[#E9E6DC] px-4 py-2">
+                <h2 className="text-sm font-black text-black">Recent visitor requests</h2>
+                {totalElements > 0 && (
+                  <span className="text-xs font-black text-black tabular-nums">
+                    {totalElements} total
+                  </span>
+                )}
+              </div>
 
-        <section className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base font-semibold text-slate-900">Recent visitor requests</h2>
-            {totalElements > 0 && <p className="text-xs text-slate-500">{totalElements} total</p>}
-          </div>
-
-          {loadError && (
-            <div
-              role="alert"
-              className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
-            >
-              {loadError}
-            </div>
-          )}
-
-          {loading ? (
-            <p className="text-sm text-slate-500">Loading visitor requests...</p>
-          ) : visitors.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
-              No visitor requests yet. Register an arriving visitor above.
-            </div>
-          ) : (
-            <ul className="space-y-3">
-              {visitors.map((v) => {
-                const isExpired = v.status === 'EXPIRED_NO_REPLY';
-                return (
-                  <li
-                    key={v.id}
-                    className={`rounded-xl border p-4 shadow-sm ${
-                      isExpired ? 'border-rose-200 bg-rose-50' : 'border-slate-200 bg-white'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <h3 className="text-base font-semibold text-slate-900">{v.visitorName}</h3>
-                        <p className="mt-0.5 text-sm text-slate-600">
-                          {v.purpose} for Flat {v.flatLabel}
-                        </p>
-                      </div>
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${visitorStatusBadgeClass(v.status)}`}
+              {loading ? (
+                <p className="p-5 text-sm font-bold text-black">Loading visitor requests...</p>
+              ) : visitors.length === 0 ? (
+                <p className="p-6 text-center text-sm font-bold text-black">
+                  No visitor requests yet. Register an arriving visitor above.
+                </p>
+              ) : (
+                <ul className="divide-y-[3px] divide-black">
+                  {visitors.map((v) => {
+                    const isExpired = v.status === 'EXPIRED_NO_REPLY';
+                    return (
+                      <li
+                        key={v.id}
+                        className={`p-4 sm:p-5 ${isExpired ? 'bg-[#FF6B6B]/25' : 'bg-white'}`}
                       >
-                        {visitorStatusLabel(v.status)}
-                      </span>
-                    </div>
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <h3 className="text-base font-black text-black break-words">
+                              {v.visitorName}
+                            </h3>
+                            <p className="mt-0.5 text-sm font-bold text-black">
+                              {v.purpose} for Flat {v.flatLabel}
+                            </p>
+                          </div>
+                          <span className={`neo-tag ${neoVisitorBadgeClass(v.status)}`}>
+                            {visitorStatusLabel(v.status)}
+                          </span>
+                        </div>
 
-                    {v.status === 'PENDING' && (
-                      <p className="mt-2 text-xs font-medium text-amber-800">
-                        {formatRemainingSeconds(v.expiresAt, nowMs)}
-                      </p>
-                    )}
+                        {v.status === 'PENDING' && (
+                          <p className="mt-2 inline-block border-2 border-black bg-[#FFE500] px-2 py-0.5 text-xs font-black text-black">
+                            {formatRemainingSeconds(v.expiresAt, nowMs)}
+                          </p>
+                        )}
 
-                    {isExpired && (
-                      <p
-                        role="alert"
-                        className="mt-3 rounded-lg border border-rose-200 bg-white px-3 py-2 text-sm font-medium text-rose-800"
-                      >
-                        {v.actionHint ?? 'No reply received. Call the resident to confirm entry.'}
-                      </p>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+                        {isExpired && (
+                          <p
+                            role="alert"
+                            className="mt-3 border-2 border-black bg-white px-3 py-2 text-sm font-bold text-black"
+                          >
+                            {v.actionHint ?? 'No reply received. Call the resident to confirm entry.'}
+                          </p>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </NeoWindow>
 
-          {!loading && totalPages > 1 && (
-            <nav
-              aria-label="Visitor requests pagination"
-              className="flex items-center justify-between gap-2 pt-2"
-            >
-              <button
-                type="button"
-                disabled={page <= 0}
-                onClick={() => setPage((p) => Math.max(0, p - 1))}
-                className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+            {!loading && totalPages > 1 && (
+              <nav
+                aria-label="Visitor requests pagination"
+                className="flex items-center justify-between gap-2 pt-2"
               >
-                Previous
-              </button>
-              <span className="text-xs text-slate-600">
-                Page {page + 1} of {totalPages}
-              </span>
-              <button
-                type="button"
-                disabled={page + 1 >= totalPages}
-                onClick={() => setPage((p) => p + 1)}
-                className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
-              >
-                Next
-              </button>
-            </nav>
-          )}
-        </section>
+                <button
+                  type="button"
+                  disabled={page <= 0}
+                  onClick={() => setPage((p) => Math.max(0, p - 1))}
+                  className="neo-btn bg-white px-4 text-sm"
+                >
+                  Previous
+                </button>
+                <span className="text-sm font-black text-black">
+                  Page {page + 1} of {totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={page + 1 >= totalPages}
+                  onClick={() => setPage((p) => p + 1)}
+                  className="neo-btn bg-white px-4 text-sm"
+                >
+                  Next
+                </button>
+              </nav>
+            )}
           </>
         )}
       </main>

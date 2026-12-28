@@ -3,6 +3,7 @@ import { ApiError, fetchMe } from './api';
 import { AdminView } from './components/AdminView';
 import { GuardView } from './components/GuardView';
 import { LoginView } from './components/LoginView';
+import { NeoWindow } from './components/NeoWindow';
 import { ResidentView } from './components/ResidentView';
 import type { LoginResponse } from './types';
 
@@ -81,28 +82,35 @@ export default function App() {
 
   if (verifying) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
-        <p className="text-sm text-slate-600">Verifying session...</p>
+      <main className="neo-page flex min-h-screen items-center justify-center px-4">
+        <p className="border-[3px] border-black bg-[#FFE500] px-5 py-3 text-sm font-black text-black shadow-[4px_4px_0_#000]">
+          Verifying session...
+        </p>
       </main>
     );
   }
 
   if (verifyError) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
-        <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-          <h1 className="text-lg font-bold text-slate-900">Session check failed</h1>
-          <p role="alert" className="mt-2 text-sm text-red-700">
-            {verifyError}
-          </p>
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="mt-4 min-h-[44px] w-full rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-100"
-          >
-            Sign out
-          </button>
-        </div>
+      <main className="neo-page flex min-h-screen items-center justify-center px-4">
+        <NeoWindow title="session-error" accent="coral" className="w-full max-w-md">
+          <div className="p-6">
+            <h1 className="text-2xl font-black text-black">Session check failed</h1>
+            <p
+              role="alert"
+              className="mt-3 border-2 border-black bg-[#FF6B6B] px-3 py-2 text-sm font-bold text-black"
+            >
+              {verifyError}
+            </p>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="neo-btn mt-4 w-full bg-[#FFE500] px-4 text-sm"
+            >
+              Sign out
+            </button>
+          </div>
+        </NeoWindow>
       </main>
     );
   }
@@ -120,22 +128,25 @@ export default function App() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
-      <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h1 className="text-lg font-bold text-slate-900">Access limited</h1>
-        <p className="mt-2 text-sm text-slate-600">
-          This portal is currently available to <span className="font-mono">RESIDENT</span>,{' '}
-          <span className="font-mono">GUARD</span>, and <span className="font-mono">ADMIN</span>{' '}
-          accounts. Signed in as <span className="font-mono">{session.user.role}</span>.
-        </p>
-        <button
-          type="button"
-          onClick={handleLogout}
-          className="mt-4 min-h-[44px] w-full rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-100"
-        >
-          Sign out
-        </button>
-      </div>
+    <main className="neo-page flex min-h-screen items-center justify-center px-4">
+      <NeoWindow title="access-limited" accent="purple" className="w-full max-w-md">
+        <div className="p-6">
+          <h1 className="text-2xl font-black text-black">Access limited</h1>
+          <p className="mt-2 text-sm font-medium text-black">
+            This portal is currently available to <span className="font-black">RESIDENT</span>,{' '}
+            <span className="font-black">GUARD</span>, and <span className="font-black">ADMIN</span>{' '}
+            accounts. Signed in as{' '}
+            <span className="neo-tag bg-[#FFE500]">{session.user.role}</span>.
+          </p>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="neo-btn mt-5 w-full bg-[#FFE500] px-4 text-sm"
+          >
+            Sign out
+          </button>
+        </div>
+      </NeoWindow>
     </main>
   );
 }

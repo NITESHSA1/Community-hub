@@ -314,3 +314,39 @@ export function formatRelativeTime(iso: string, nowMs: number = Date.now()): str
   if (diffDays < 7) return `${diffDays}d ago`;
   return new Date(then).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
+
+const ENUM_LABELS: Record<string, string> = {
+  UNCATEGORISED: 'Uncategorised',
+  PLUMBING: 'Plumbing',
+  ELECTRICAL: 'Electrical',
+  LIFT_ELEVATOR: 'Lift / Elevator',
+  HOUSEKEEPING: 'Housekeeping',
+  PARKING_SECURITY: 'Parking & Security',
+  AMENITIES: 'Amenities',
+  BILLING_ADMIN: 'Billing & Admin',
+  OPEN: 'Open',
+  IN_PROGRESS: 'In progress',
+  RESOLVED: 'Resolved',
+  CLOSED: 'Closed',
+  LOW: 'Low',
+  MEDIUM: 'Medium',
+  HIGH: 'High',
+  PENDING: 'Waiting',
+  APPROVED: 'Approved',
+  REJECTED: 'Rejected',
+  EXPIRED_NO_REPLY: 'Expired',
+};
+
+export function formatEnumLabel(value: string): string {
+  if (ENUM_LABELS[value]) {
+    return ENUM_LABELS[value];
+  }
+  return value
+    .replaceAll('_', ' ')
+    .toLowerCase()
+    .replace(/^\w/, (ch) => ch.toUpperCase());
+}
+
+export function formatDisplayText(text: string): string {
+  return text.replace(/\b([A-Z]{2,}(?:_[A-Z]{2,})+)\b/g, (token) => formatEnumLabel(token));
+}
