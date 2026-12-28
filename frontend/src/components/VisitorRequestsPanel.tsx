@@ -41,7 +41,7 @@ export function VisitorRequestCard({
     <div
       className={`p-4 sm:p-5 ${
         highlighted
-          ? 'border-[3px] border-black bg-[#FFE500] shadow-[6px_6px_0_#000]'
+          ? 'border-[0.1875rem] border-black bg-[#FFE500] shadow-[0.375rem_0.375rem_0_#000]'
           : isExpired
             ? 'bg-[#FF6B6B]/25'
             : 'bg-white'
@@ -88,7 +88,7 @@ export function VisitorRequestCard({
       )}
 
       {isExpired && (
-        <p className="mt-2 border-2 border-black bg-white px-3 py-2 text-sm font-bold text-black">
+        <p className="mt-2 max-w-[65ch] border-[0.125rem] border-black bg-white px-3 py-2 text-sm font-bold text-black">
           This request expired with no reply. Call the gate if the visitor should still enter.
         </p>
       )}

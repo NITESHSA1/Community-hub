@@ -383,25 +383,74 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
 
   return (
     <div className="neo-page min-h-screen">
-      <header className="border-b-[3px] border-black bg-white">
-        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+      <header className="border-b-[0.1875rem] border-black bg-white">
+        <div className="neo-container flex flex-wrap items-center justify-between gap-3 py-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-block border-2 border-black bg-[#22D3C5] px-2 py-0.5 text-xs font-black text-black">
+              <span className="inline-block border-[0.125rem] border-black bg-[#22D3C5] px-2 py-0.5 text-xs font-black text-black">
                 CommunityHub · Resident
               </span>
               {user.flatLabels.length > 0 && (
                 <span className="neo-tag bg-[#FFE500]">Flat {user.flatLabels.join(', ')}</span>
               )}
+              {user.flatIds.length > 0 && (
+                <span className={`neo-tag ${wsClass}`}>{wsLabel}</span>
+              )}
             </div>
-            <h1 className="mt-1 truncate text-xl font-black tracking-tight text-black">
+            <h1 className="mt-1 truncate text-lg font-black tracking-tight text-black">
               {user.fullName}
             </h1>
           </div>
+
+          {/* Single responsive nav: inline in header on sm+, fixed bottom bar on phones */}
+          <nav
+            aria-label="Resident sections"
+            className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-3 gap-1.5 border-t-[0.1875rem] border-black bg-white p-2 sm:static sm:flex sm:gap-2 sm:border-t-0 sm:bg-transparent sm:p-0"
+          >
+            <button
+              type="button"
+              aria-current={activeTab === 'complaints' ? 'page' : undefined}
+              onClick={() => setActiveTab('complaints')}
+              className={`min-h-[2.75rem] rounded-[0.125rem] border-[0.15625rem] border-black px-2 text-xs font-extrabold text-black focus-visible:outline focus-visible:outline-[0.1875rem] focus-visible:outline-offset-2 focus-visible:outline-black sm:min-h-[2.5rem] sm:px-3.5 sm:text-sm ${
+                activeTab === 'complaints'
+                  ? 'bg-[#FFE500] sm:shadow-[0.1875rem_0.1875rem_0_#000]'
+                  : 'bg-white hover:bg-[#E9E6DC]'
+              }`}
+            >
+              Complaints
+            </button>
+            <button
+              type="button"
+              aria-current={activeTab === 'visitors' ? 'page' : undefined}
+              onClick={() => setActiveTab('visitors')}
+              className={`inline-flex min-h-[2.75rem] items-center justify-center gap-1.5 rounded-[0.125rem] border-[0.15625rem] border-black px-2 text-xs font-extrabold text-black focus-visible:outline focus-visible:outline-[0.1875rem] focus-visible:outline-offset-2 focus-visible:outline-black sm:min-h-[2.5rem] sm:px-3.5 sm:text-sm ${
+                activeTab === 'visitors'
+                  ? 'bg-[#FFE500] sm:shadow-[0.1875rem_0.1875rem_0_#000]'
+                  : 'bg-white hover:bg-[#E9E6DC]'
+              }`}
+            >
+              Visitors
+              {pendingVisitors.length > 0 && (
+                <span className="inline-flex min-h-[1.125rem] min-w-[1.125rem] items-center justify-center border-[0.125rem] border-black bg-[#FF6B6B] px-1 text-[0.625rem] font-black leading-none text-black">
+                  {pendingVisitors.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              aria-current={activeTab === 'announcements' ? 'page' : undefined}
+              onClick={() => setActiveTab('announcements')}
+              className={`min-h-[2.75rem] rounded-[0.125rem] border-[0.15625rem] border-black px-2 text-xs font-extrabold text-black focus-visible:outline focus-visible:outline-[0.1875rem] focus-visible:outline-offset-2 focus-visible:outline-black sm:min-h-[2.5rem] sm:px-3.5 sm:text-sm ${
+                activeTab === 'announcements'
+                  ? 'bg-[#FFE500] sm:shadow-[0.1875rem_0.1875rem_0_#000]'
+                  : 'bg-white hover:bg-[#E9E6DC]'
+              }`}
+            >
+              Announcements
+            </button>
+          </nav>
+
           <div className="flex items-center gap-2.5">
-            {user.flatIds.length > 0 && (
-              <span className={`neo-tag ${wsClass}`}>{wsLabel}</span>
-            )}
             <NotificationBell
               token={token}
               onAuthError={onLogout}
@@ -419,11 +468,11 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
         </div>
       </header>
 
-      <main className="mx-auto max-w-4xl space-y-6 px-4 pb-24 pt-6 sm:pb-10">
+      <main className="neo-container space-y-5 pb-24 pt-5 sm:pb-10 lg:pt-6">
         {visitorActionError && (
           <div
             role="alert"
-            className="border-[3px] border-black bg-[#FF6B6B] px-4 py-2.5 text-sm font-bold text-black shadow-[4px_4px_0_#000]"
+            className="border-[0.1875rem] border-black bg-[#FF6B6B] px-4 py-2.5 text-sm font-bold text-black shadow-[0.25rem_0.25rem_0_#000]"
           >
             {visitorActionError}
           </div>
@@ -431,15 +480,15 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
         {visitorNotice && (
           <div
             role="status"
-            className="border-[3px] border-black bg-[#22D3C5] px-4 py-2.5 text-sm font-black text-black shadow-[4px_4px_0_#000]"
+            className="border-[0.1875rem] border-black bg-[#22D3C5] px-4 py-2.5 text-sm font-black text-black shadow-[0.25rem_0.25rem_0_#000]"
           >
             {visitorNotice}
           </div>
         )}
 
         {activeTab === 'complaints' && pendingVisitors.length > 0 && (
-          <section aria-label="Pending visitor requests" className="space-y-3">
-            <h2 className="inline-block border-2 border-black bg-[#FF6B6B] px-2.5 py-0.5 text-xs font-black text-black">
+          <section aria-label="Pending visitor requests" className="space-y-2.5">
+            <h2 className="inline-block border-[0.125rem] border-black bg-[#FF6B6B] px-2.5 py-0.5 text-xs font-black text-black">
               Visitor waiting at the gate
             </h2>
             {pendingVisitors.map((v) => (
@@ -455,54 +504,11 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
           </section>
         )}
 
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <h2 className="neo-display text-3xl text-black sm:text-4xl">
-            Your{' '}
-            <mark className="neo-highlight bg-[#FFE500] text-black">{headingWord}</mark>
-          </h2>
-
-          {/* Single responsive nav: top tabs on desktop, fixed bottom bar on phones */}
-          <nav
-            aria-label="Resident sections"
-            className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-3 gap-1.5 border-t-[3px] border-black bg-white p-2 sm:static sm:flex sm:gap-2.5 sm:border-t-0 sm:bg-transparent sm:p-0"
-          >
-            <button
-              type="button"
-              aria-current={activeTab === 'complaints' ? 'page' : undefined}
-              onClick={() => setActiveTab('complaints')}
-              className={`neo-btn px-2 text-xs sm:px-4 sm:text-sm ${
-                activeTab === 'complaints' ? 'bg-[#FFE500]' : 'bg-white'
-              }`}
-            >
-              Complaints
-            </button>
-            <button
-              type="button"
-              aria-current={activeTab === 'visitors' ? 'page' : undefined}
-              onClick={() => setActiveTab('visitors')}
-              className={`neo-btn gap-1.5 px-2 text-xs sm:px-4 sm:text-sm ${
-                activeTab === 'visitors' ? 'bg-[#FFE500]' : 'bg-white'
-              }`}
-            >
-              Visitors
-              {pendingVisitors.length > 0 && (
-                <span className="inline-flex min-h-[20px] min-w-[20px] items-center justify-center border-2 border-black bg-[#FF6B6B] px-1 text-[11px] font-black leading-none text-black">
-                  {pendingVisitors.length}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              aria-current={activeTab === 'announcements' ? 'page' : undefined}
-              onClick={() => setActiveTab('announcements')}
-              className={`neo-btn px-2 text-xs sm:px-4 sm:text-sm ${
-                activeTab === 'announcements' ? 'bg-[#FFE500]' : 'bg-white'
-              }`}
-            >
-              Announcements
-            </button>
-          </nav>
-        </div>
+        {/* Large page heading kept on phones only; desktop uses header tabs */}
+        <h2 className="neo-display text-3xl text-black sm:hidden">
+          Your{' '}
+          <mark className="neo-highlight bg-[#FFE500] text-black">{headingWord}</mark>
+        </h2>
 
         {activeTab === 'announcements' ? (
           <AnnouncementsPanel token={token} canPost={false} onAuthError={onLogout} />
@@ -511,29 +517,18 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
             {visitorsError && (
               <div
                 role="alert"
-                className="border-[3px] border-black bg-[#FF6B6B] px-4 py-2.5 text-sm font-bold text-black shadow-[4px_4px_0_#000]"
+                className="border-[0.1875rem] border-black bg-[#FF6B6B] px-4 py-2.5 text-sm font-bold text-black shadow-[0.25rem_0.25rem_0_#000]"
               >
                 {visitorsError}
               </div>
             )}
 
             <NeoWindow
-              title={
-                visitorsLoading
-                  ? 'visitor-requests'
-                  : `visitor-requests (${visitorTotalElements} total)`
-              }
+              title="Visitor requests"
               accent="turquoise"
+              heading
+              meta={!visitorsLoading && visitorTotalElements > 0 ? `${visitorTotalElements} total` : undefined}
             >
-              <div className="flex items-center justify-between border-b-2 border-black bg-[#E9E6DC] px-4 py-2">
-                <h2 className="text-sm font-black text-black">Visitor requests</h2>
-                {visitorTotalElements > 0 && (
-                  <span className="text-xs font-black text-black tabular-nums">
-                    {visitorTotalElements} total
-                  </span>
-                )}
-              </div>
-
               {visitorsLoading ? (
                 <p className="p-5 text-sm font-bold text-black">Loading visitor requests...</p>
               ) : visitors.length === 0 ? (
@@ -541,7 +536,7 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
                   No visitor requests for your flat yet.
                 </p>
               ) : (
-                <ul className="divide-y-[3px] divide-black">
+                <ul className="divide-y-[0.1875rem] divide-black">
                   {visitors.map((v) => (
                     <li key={v.id}>
                       <VisitorRequestCard
@@ -559,7 +554,7 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
             {!visitorsLoading && visitorTotalPages > 1 && (
               <nav
                 aria-label="Visitor requests pagination"
-                className="flex items-center justify-between gap-2 pt-2"
+                className="flex items-center justify-between gap-2 pt-1"
               >
                 <button
                   type="button"
@@ -584,11 +579,10 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
             )}
           </>
         ) : (
-          <>
-            <NeoWindow title="new-complaint" accent="yellow">
+          <div className="grid gap-6 lg:grid-cols-[minmax(22rem,30%)_minmax(0,1fr)] lg:items-start">
+            <NeoWindow title="Submit a complaint" accent="yellow" heading>
               <div className="p-4 sm:p-5">
-                <h2 className="text-xl font-black tracking-tight text-black">Submit a complaint</h2>
-                <p className="mt-1 text-sm font-medium text-black/80">
+                <p className="text-sm font-medium text-black/80">
                   Choose the category and urgency that best describe this issue. An admin can adjust
                   them later.
                 </p>
@@ -714,7 +708,7 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
                   {submitError && (
                     <div
                       role="alert"
-                      className="border-[2.5px] border-black bg-[#FF6B6B] px-3 py-2 text-sm font-bold text-black"
+                      className="border-[0.15625rem] border-black bg-[#FF6B6B] px-3 py-2 text-sm font-bold text-black"
                     >
                       {submitError}
                     </div>
@@ -722,7 +716,7 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
                   {notice && (
                     <div
                       role="status"
-                      className="border-[2.5px] border-black bg-[#22D3C5] px-3 py-2 text-sm font-black text-black"
+                      className="border-[0.15625rem] border-black bg-[#22D3C5] px-3 py-2 text-sm font-black text-black"
                     >
                       {notice}
                     </div>
@@ -731,7 +725,7 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="neo-btn w-full bg-[#FFE500] px-5 text-sm sm:w-auto"
+                    className="neo-btn w-full bg-[#FFE500] px-5 text-sm"
                   >
                     {submitting ? 'Submitting...' : 'Submit complaint'}
                   </button>
@@ -739,100 +733,97 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
               </div>
             </NeoWindow>
 
-            {loadError && (
-              <div
-                role="alert"
-                className="border-[3px] border-black bg-[#FF6B6B] px-4 py-2.5 text-sm font-bold text-black shadow-[4px_4px_0_#000]"
-              >
-                {loadError}
-              </div>
-            )}
-
-            <NeoWindow
-              title={loading ? 'my-complaints' : `my-complaints (${totalElements} total)`}
-              accent="purple"
-            >
-              <div className="flex items-center justify-between border-b-2 border-black bg-[#E9E6DC] px-4 py-2">
-                <h2 className="text-sm font-black text-black">My flat&apos;s complaints</h2>
-                {totalElements > 0 && (
-                  <span className="text-xs font-black text-black tabular-nums">
-                    {totalElements} total
-                  </span>
-                )}
-              </div>
-
-              {loading ? (
-                <p className="p-5 text-sm font-bold text-black">Loading complaints...</p>
-              ) : complaints.length === 0 ? (
-                <p className="p-6 text-center text-sm font-bold text-black">
-                  No complaints submitted yet.
-                </p>
-              ) : (
-                <ul className="divide-y-[3px] divide-black">
-                  {complaints.map((c) => (
-                    <li key={c.id} className="p-4 sm:p-5">
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <h3 className="text-base font-black text-black break-words">{c.title}</h3>
-                          <p className="text-xs font-bold text-black/75">
-                            Flat {c.flatLabel} · {c.locationZone}
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          <span className="neo-tag bg-[#E9E6DC]">
-                            {formatEnumLabel(c.category)}
-                          </span>
-                          <span className={`neo-tag ${neoUrgencyClass(c.urgency)}`}>
-                            {formatEnumLabel(c.urgency)}
-                          </span>
-                          <span className={`neo-tag ${neoStatusClass(c.status)}`}>
-                            {formatEnumLabel(c.status)}
-                          </span>
-                        </div>
-                      </div>
-                      {c.description && (
-                        <p className="mt-2 max-w-[65ch] text-sm font-medium text-black">
-                          {c.description}
-                        </p>
-                      )}
-                      {c.resolutionNotes && (
-                        <p className="mt-2 border-2 border-black bg-[#E9E6DC] px-3 py-2 text-xs font-bold text-black">
-                          Admin note: {c.resolutionNotes}
-                        </p>
-                      )}
-                    </li>
-                  ))}
-                </ul>
+            <div className="min-w-0 space-y-4">
+              {loadError && (
+                <div
+                  role="alert"
+                  className="border-[0.1875rem] border-black bg-[#FF6B6B] px-4 py-2.5 text-sm font-bold text-black shadow-[0.25rem_0.25rem_0_#000]"
+                >
+                  {loadError}
+                </div>
               )}
-            </NeoWindow>
 
-            {!loading && totalPages > 1 && (
-              <nav
-                aria-label="Complaints pagination"
-                className="flex items-center justify-between gap-2 pt-2"
+              <NeoWindow
+                title="My flat's complaints"
+                accent="purple"
+                heading
+                meta={!loading && totalElements > 0 ? `${totalElements} total` : undefined}
               >
-                <button
-                  type="button"
-                  disabled={page <= 0}
-                  onClick={() => setPage((p) => Math.max(0, p - 1))}
-                  className="neo-btn bg-white px-4 text-sm"
+                {loading ? (
+                  <p className="p-5 text-sm font-bold text-black">Loading complaints...</p>
+                ) : complaints.length === 0 ? (
+                  <p className="p-6 text-center text-sm font-bold text-black">
+                    No complaints submitted yet.
+                  </p>
+                ) : (
+                  <ul className="divide-y-[0.1875rem] divide-black">
+                    {complaints.map((c) => (
+                      <li key={c.id} className="p-4 sm:p-5">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <h3 className="text-base font-black text-black break-words">
+                              {c.title}
+                            </h3>
+                            <p className="text-xs font-bold text-black/75">
+                              Flat {c.flatLabel} · {c.locationZone}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            <span className="neo-tag bg-[#E9E6DC]">
+                              {formatEnumLabel(c.category)}
+                            </span>
+                            <span className={`neo-tag ${neoUrgencyClass(c.urgency)}`}>
+                              {formatEnumLabel(c.urgency)}
+                            </span>
+                            <span className={`neo-tag ${neoStatusClass(c.status)}`}>
+                              {formatEnumLabel(c.status)}
+                            </span>
+                          </div>
+                        </div>
+                        {c.description && (
+                          <p className="mt-2 max-w-[65ch] text-sm font-medium text-black">
+                            {c.description}
+                          </p>
+                        )}
+                        {c.resolutionNotes && (
+                          <p className="mt-2 max-w-[65ch] border-[0.125rem] border-black bg-[#E9E6DC] px-3 py-2 text-xs font-bold text-black">
+                            Admin note: {c.resolutionNotes}
+                          </p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </NeoWindow>
+
+              {!loading && totalPages > 1 && (
+                <nav
+                  aria-label="Complaints pagination"
+                  className="flex items-center justify-between gap-2 pt-1"
                 >
-                  Previous
-                </button>
-                <span className="text-sm font-black text-black">
-                  Page {page + 1} of {totalPages}
-                </span>
-                <button
-                  type="button"
-                  disabled={page + 1 >= totalPages}
-                  onClick={() => setPage((p) => p + 1)}
-                  className="neo-btn bg-white px-4 text-sm"
-                >
-                  Next
-                </button>
-              </nav>
-            )}
-          </>
+                  <button
+                    type="button"
+                    disabled={page <= 0}
+                    onClick={() => setPage((p) => Math.max(0, p - 1))}
+                    className="neo-btn bg-white px-4 text-sm"
+                  >
+                    Previous
+                  </button>
+                  <span className="text-sm font-black text-black">
+                    Page {page + 1} of {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={page + 1 >= totalPages}
+                    onClick={() => setPage((p) => p + 1)}
+                    className="neo-btn bg-white px-4 text-sm"
+                  >
+                    Next
+                  </button>
+                </nav>
+              )}
+            </div>
+          </div>
         )}
       </main>
     </div>
