@@ -11,9 +11,10 @@ import {
 import {
   COMPLAINT_URGENCIES,
   RESIDENT_COMPLAINT_CATEGORIES,
-  urgencyBadgeClass,
+  formatEnumLabel,
   type ComplaintCategory,
   type ComplaintDto,
+  type ComplaintStatus,
   type ComplaintUrgency,
   type NotificationEventEnvelope,
   type UserSummary,
@@ -23,6 +24,7 @@ import {
 } from '../types';
 import { connectStompDestinations, type WsConnectionStatus } from '../ws';
 import { AnnouncementsPanel } from './AnnouncementsPanel';
+import { NeoWindow } from './NeoWindow';
 import { NotificationBell } from './NotificationBell';
 import { VisitorRequestCard } from './VisitorRequestsPanel';
 
@@ -45,6 +47,30 @@ function mergeVisitor(list: VisitorDto[], incoming: VisitorDto): VisitorDto[] {
     return copy;
   }
   return [incoming, ...list].slice(0, DEFAULT_PAGE_SIZE);
+}
+
+function neoUrgencyClass(urgency: ComplaintUrgency): string {
+  switch (urgency) {
+    case 'HIGH':
+      return 'bg-[#FF6B6B]';
+    case 'MEDIUM':
+      return 'bg-[#FFE500]';
+    case 'LOW':
+      return 'bg-[#E9E6DC]';
+  }
+}
+
+function neoStatusClass(status: ComplaintStatus): string {
+  switch (status) {
+    case 'OPEN':
+      return 'bg-[#FFE500]';
+    case 'IN_PROGRESS':
+      return 'bg-[#22D3C5]';
+    case 'RESOLVED':
+      return 'bg-[#B08CFF]';
+    case 'CLOSED':
+      return 'bg-[#E9E6DC]';
+  }
 }
 
 export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
@@ -318,7 +344,9 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
       setCategory('');
       setUrgency('MEDIUM');
       setDescription('');
-      setNotice(`Complaint submitted (${created.category}, ${created.urgency} urgency).`);
+      setNotice(
+        `Complaint submitted (${formatEnumLabel(created.category)}, ${formatEnumLabel(created.urgency)} urgency).`
+      );
       if (page === 0) {
         setComplaints((prev) =>
           prev.some((c) => c.id === created.id)
@@ -343,36 +371,36 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
   const pendingVisitors = visitors.filter((v) => v.status === 'PENDING');
   const wsLabel =
     wsStatus === 'connected' ? 'Live' : wsStatus === 'reconnecting' ? 'Reconnecting' : 'Connecting';
-  const wsDotClass =
+  const wsClass =
     wsStatus === 'connected'
-      ? 'bg-emerald-500'
+      ? 'bg-[#22D3C5]'
       : wsStatus === 'reconnecting'
-        ? 'bg-amber-500'
-        : 'bg-slate-400';
+        ? 'bg-[#FFE500]'
+        : 'bg-[#E9E6DC]';
+
+  const headingWord =
+    activeTab === 'complaints' ? 'home' : activeTab === 'visitors' ? 'gate' : 'notices';
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-4">
+    <div className="neo-page min-h-screen">
+      <header className="border-b-[3px] border-black bg-white">
+        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-3.5">
           <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-wide text-teal-700">
-              CommunityHub · Resident
-            </p>
-            <h1 className="truncate text-lg font-bold text-slate-900">
-              {user.fullName}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-block border-2 border-black bg-[#22D3C5] px-2 py-0.5 text-xs font-black text-black">
+                CommunityHub · Resident
+              </span>
               {user.flatLabels.length > 0 && (
-                <span className="ml-2 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
-                  Flat {user.flatLabels.join(', ')}
-                </span>
+                <span className="neo-tag bg-[#FFE500]">Flat {user.flatLabels.join(', ')}</span>
               )}
+            </div>
+            <h1 className="mt-1 truncate text-xl font-black tracking-tight text-black">
+              {user.fullName}
             </h1>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             {user.flatIds.length > 0 && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700">
-                <span className={`h-2 w-2 rounded-full ${wsDotClass}`} aria-hidden="true" />
-                {wsLabel}
-              </span>
+              <span className={`neo-tag ${wsClass}`}>{wsLabel}</span>
             )}
             <NotificationBell
               token={token}
@@ -383,7 +411,7 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
             <button
               type="button"
               onClick={onLogout}
-              className="min-h-[44px] rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-100"
+              className="neo-btn bg-white px-4 text-sm"
             >
               Sign out
             </button>
@@ -391,11 +419,11 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
         </div>
       </header>
 
-      <main className="mx-auto max-w-4xl space-y-6 px-4 py-6">
+      <main className="mx-auto max-w-4xl space-y-6 px-4 pb-24 pt-6 sm:pb-10">
         {visitorActionError && (
           <div
             role="alert"
-            className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+            className="border-[3px] border-black bg-[#FF6B6B] px-4 py-2.5 text-sm font-bold text-black shadow-[4px_4px_0_#000]"
           >
             {visitorActionError}
           </div>
@@ -403,7 +431,7 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
         {visitorNotice && (
           <div
             role="status"
-            className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800"
+            className="border-[3px] border-black bg-[#22D3C5] px-4 py-2.5 text-sm font-black text-black shadow-[4px_4px_0_#000]"
           >
             {visitorNotice}
           </div>
@@ -411,7 +439,7 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
 
         {activeTab === 'complaints' && pendingVisitors.length > 0 && (
           <section aria-label="Pending visitor requests" className="space-y-3">
-            <h2 className="text-sm font-semibold text-amber-900">
+            <h2 className="inline-block border-2 border-black bg-[#FF6B6B] px-2.5 py-0.5 text-xs font-black text-black">
               Visitor waiting at the gate
             </h2>
             {pendingVisitors.map((v) => (
@@ -427,87 +455,106 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
           </section>
         )}
 
-        <nav aria-label="Resident sections" className="flex gap-2 border-b border-slate-200">
-          <button
-            type="button"
-            onClick={() => setActiveTab('complaints')}
-            className={`min-h-[44px] border-b-2 px-4 text-sm font-semibold ${
-              activeTab === 'complaints'
-                ? 'border-teal-700 text-teal-800'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
-            }`}
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <h2 className="neo-display text-3xl text-black sm:text-4xl">
+            Your{' '}
+            <mark className="neo-highlight bg-[#FFE500] text-black">{headingWord}</mark>
+          </h2>
+
+          {/* Single responsive nav: top tabs on desktop, fixed bottom bar on phones */}
+          <nav
+            aria-label="Resident sections"
+            className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-3 gap-1.5 border-t-[3px] border-black bg-white p-2 sm:static sm:flex sm:gap-2.5 sm:border-t-0 sm:bg-transparent sm:p-0"
           >
-            Complaints
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('visitors')}
-            className={`inline-flex min-h-[44px] items-center gap-2 border-b-2 px-4 text-sm font-semibold ${
-              activeTab === 'visitors'
-                ? 'border-teal-700 text-teal-800'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Visitors
-            {pendingVisitors.length > 0 && (
-              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
-                {pendingVisitors.length}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('announcements')}
-            className={`min-h-[44px] border-b-2 px-4 text-sm font-semibold ${
-              activeTab === 'announcements'
-                ? 'border-teal-700 text-teal-800'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Announcements
-          </button>
-        </nav>
+            <button
+              type="button"
+              aria-current={activeTab === 'complaints' ? 'page' : undefined}
+              onClick={() => setActiveTab('complaints')}
+              className={`neo-btn px-2 text-xs sm:px-4 sm:text-sm ${
+                activeTab === 'complaints' ? 'bg-[#FFE500]' : 'bg-white'
+              }`}
+            >
+              Complaints
+            </button>
+            <button
+              type="button"
+              aria-current={activeTab === 'visitors' ? 'page' : undefined}
+              onClick={() => setActiveTab('visitors')}
+              className={`neo-btn gap-1.5 px-2 text-xs sm:px-4 sm:text-sm ${
+                activeTab === 'visitors' ? 'bg-[#FFE500]' : 'bg-white'
+              }`}
+            >
+              Visitors
+              {pendingVisitors.length > 0 && (
+                <span className="inline-flex min-h-[20px] min-w-[20px] items-center justify-center border-2 border-black bg-[#FF6B6B] px-1 text-[11px] font-black leading-none text-black">
+                  {pendingVisitors.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              aria-current={activeTab === 'announcements' ? 'page' : undefined}
+              onClick={() => setActiveTab('announcements')}
+              className={`neo-btn px-2 text-xs sm:px-4 sm:text-sm ${
+                activeTab === 'announcements' ? 'bg-[#FFE500]' : 'bg-white'
+              }`}
+            >
+              Announcements
+            </button>
+          </nav>
+        </div>
 
         {activeTab === 'announcements' ? (
           <AnnouncementsPanel token={token} canPost={false} onAuthError={onLogout} />
         ) : activeTab === 'visitors' ? (
-          <section className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-semibold text-slate-900">Visitor requests</h2>
-              {visitorTotalElements > 0 && (
-                <p className="text-xs text-slate-500">{visitorTotalElements} total</p>
-              )}
-            </div>
-
+          <>
             {visitorsError && (
               <div
                 role="alert"
-                className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+                className="border-[3px] border-black bg-[#FF6B6B] px-4 py-2.5 text-sm font-bold text-black shadow-[4px_4px_0_#000]"
               >
                 {visitorsError}
               </div>
             )}
 
-            {visitorsLoading ? (
-              <p className="text-sm text-slate-500">Loading visitor requests...</p>
-            ) : visitors.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
-                No visitor requests for your flat yet.
+            <NeoWindow
+              title={
+                visitorsLoading
+                  ? 'visitor-requests'
+                  : `visitor-requests (${visitorTotalElements} total)`
+              }
+              accent="turquoise"
+            >
+              <div className="flex items-center justify-between border-b-2 border-black bg-[#E9E6DC] px-4 py-2">
+                <h2 className="text-sm font-black text-black">Visitor requests</h2>
+                {visitorTotalElements > 0 && (
+                  <span className="text-xs font-black text-black tabular-nums">
+                    {visitorTotalElements} total
+                  </span>
+                )}
               </div>
-            ) : (
-              <ul className="space-y-3">
-                {visitors.map((v) => (
-                  <li key={v.id}>
-                    <VisitorRequestCard
-                      visitor={v}
-                      nowMs={nowMs}
-                      busy={decidingId === v.id}
-                      onDecide={handleVisitorDecision}
-                    />
-                  </li>
-                ))}
-              </ul>
-            )}
+
+              {visitorsLoading ? (
+                <p className="p-5 text-sm font-bold text-black">Loading visitor requests...</p>
+              ) : visitors.length === 0 ? (
+                <p className="p-6 text-center text-sm font-bold text-black">
+                  No visitor requests for your flat yet.
+                </p>
+              ) : (
+                <ul className="divide-y-[3px] divide-black">
+                  {visitors.map((v) => (
+                    <li key={v.id}>
+                      <VisitorRequestCard
+                        visitor={v}
+                        nowMs={nowMs}
+                        busy={decidingId === v.id}
+                        onDecide={handleVisitorDecision}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </NeoWindow>
 
             {!visitorsLoading && visitorTotalPages > 1 && (
               <nav
@@ -518,242 +565,273 @@ export function ResidentView({ token, user, onLogout }: ResidentViewProps) {
                   type="button"
                   disabled={visitorPage <= 0}
                   onClick={() => setVisitorPage((p) => Math.max(0, p - 1))}
-                  className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                  className="neo-btn bg-white px-4 text-sm"
                 >
                   Previous
                 </button>
-                <span className="text-xs text-slate-600">
+                <span className="text-sm font-black text-black">
                   Page {visitorPage + 1} of {visitorTotalPages}
                 </span>
                 <button
                   type="button"
                   disabled={visitorPage + 1 >= visitorTotalPages}
                   onClick={() => setVisitorPage((p) => p + 1)}
-                  className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                  className="neo-btn bg-white px-4 text-sm"
                 >
                   Next
                 </button>
               </nav>
             )}
-          </section>
+          </>
         ) : (
           <>
-        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h2 className="text-base font-semibold text-slate-900">Submit a complaint</h2>
-          <p className="mt-1 text-xs text-slate-500">
-            Choose the category and urgency that best describe this issue. An admin can adjust them later.
-          </p>
+            <NeoWindow title="new-complaint" accent="yellow">
+              <div className="p-4 sm:p-5">
+                <h2 className="text-xl font-black tracking-tight text-black">Submit a complaint</h2>
+                <p className="mt-1 text-sm font-medium text-black/80">
+                  Choose the category and urgency that best describe this issue. An admin can adjust
+                  them later.
+                </p>
 
-          <form onSubmit={handleSubmit} className="mt-4 space-y-4" noValidate>
-            {user.flatIds.length > 1 && (
-              <div>
-                <label htmlFor="cmp-flat" className="block text-sm font-medium text-slate-700">
-                  Flat
-                </label>
-                <select
-                  id="cmp-flat"
-                  value={selectedFlatId ?? ''}
-                  onChange={(e) => setSelectedFlatId(Number(e.target.value))}
-                  className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-base text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100"
-                >
-                  {user.flatIds.map((id, idx) => (
-                    <option key={id} value={id}>
-                      {user.flatLabels[idx] ?? `Flat #${id}`}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            <div>
-              <label htmlFor="cmp-title" className="block text-sm font-medium text-slate-700">
-                Title
-              </label>
-              <input
-                id="cmp-title"
-                type="text"
-                maxLength={120}
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Water dripping under sink"
-                className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-base text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100"
-                required
-              />
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label htmlFor="cmp-category" className="block text-sm font-medium text-slate-700">
-                  Category
-                </label>
-                <select
-                  id="cmp-category"
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value as ComplaintCategory | '')}
-                  className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-base text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100"
-                  required
-                >
-                  <option value="">Select a category</option>
-                  {RESIDENT_COMPLAINT_CATEGORIES.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="cmp-urgency" className="block text-sm font-medium text-slate-700">
-                  Urgency
-                </label>
-                <select
-                  id="cmp-urgency"
-                  value={urgency}
-                  onChange={(e) => setUrgency(e.target.value as ComplaintUrgency)}
-                  className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-base text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100"
-                  required
-                >
-                  {COMPLAINT_URGENCIES.map((u) => (
-                    <option key={u} value={u}>
-                      {u}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="cmp-location" className="block text-sm font-medium text-slate-700">
-                Location
-              </label>
-              <input
-                id="cmp-location"
-                type="text"
-                maxLength={60}
-                value={locationZone}
-                onChange={(e) => setLocationZone(e.target.value)}
-                placeholder="e.g. Kitchen, Bathroom, Lobby"
-                className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-base text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100"
-                required
-              />
-            </div>
-
-            <div>
-              <label htmlFor="cmp-description" className="block text-sm font-medium text-slate-700">
-                Description (optional)
-              </label>
-              <textarea
-                id="cmp-description"
-                rows={3}
-                maxLength={2000}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Share helpful details..."
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-base text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100"
-              />
-            </div>
-
-            {submitError && (
-              <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-                {submitError}
-              </div>
-            )}
-            {notice && (
-              <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
-                {notice}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="min-h-[44px] w-full rounded-lg bg-teal-700 px-4 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60 sm:w-auto"
-            >
-              {submitting ? 'Submitting...' : 'Submit complaint'}
-            </button>
-          </form>
-        </section>
-
-        <section className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base font-semibold text-slate-900">My flat&apos;s complaints</h2>
-            {totalElements > 0 && (
-              <p className="text-xs text-slate-500">{totalElements} total</p>
-            )}
-          </div>
-
-          {loadError && (
-            <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-              {loadError}
-            </div>
-          )}
-
-          {loading ? (
-            <p className="text-sm text-slate-500">Loading complaints...</p>
-          ) : complaints.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
-              No complaints submitted yet.
-            </div>
-          ) : (
-            <ul className="space-y-3">
-              {complaints.map((c) => (
-                <li key={c.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <h3 className="font-semibold text-slate-900">{c.title}</h3>
-                      <p className="text-xs text-slate-500">
-                        Flat {c.flatLabel} · {c.locationZone}
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-800">
-                        {c.category}
-                      </span>
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${urgencyBadgeClass(c.urgency)}`}
+                <form onSubmit={handleSubmit} className="mt-4 space-y-4" noValidate>
+                  {user.flatIds.length > 1 && (
+                    <div>
+                      <label htmlFor="cmp-flat" className="block text-sm font-extrabold text-black">
+                        Flat
+                      </label>
+                      <select
+                        id="cmp-flat"
+                        value={selectedFlatId ?? ''}
+                        onChange={(e) => setSelectedFlatId(Number(e.target.value))}
+                        className="neo-input mt-1 w-full px-3 text-base"
                       >
-                        {c.urgency}
-                      </span>
-                      <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800">
-                        {c.status}
-                      </span>
+                        {user.flatIds.map((id, idx) => (
+                          <option key={id} value={id}>
+                            {user.flatLabels[idx] ?? `Flat #${id}`}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  <div>
+                    <label htmlFor="cmp-title" className="block text-sm font-extrabold text-black">
+                      Title
+                    </label>
+                    <input
+                      id="cmp-title"
+                      type="text"
+                      maxLength={120}
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
+                      placeholder="e.g. Water dripping under sink"
+                      className="neo-input mt-1 w-full px-3 text-base"
+                      required
+                    />
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label
+                        htmlFor="cmp-category"
+                        className="block text-sm font-extrabold text-black"
+                      >
+                        Category
+                      </label>
+                      <select
+                        id="cmp-category"
+                        value={category}
+                        onChange={(e) => setCategory(e.target.value as ComplaintCategory | '')}
+                        className="neo-input mt-1 w-full px-3 text-base"
+                        required
+                      >
+                        <option value="">Select a category</option>
+                        {RESIDENT_COMPLAINT_CATEGORIES.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {formatEnumLabel(cat)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="cmp-urgency"
+                        className="block text-sm font-extrabold text-black"
+                      >
+                        Urgency
+                      </label>
+                      <select
+                        id="cmp-urgency"
+                        value={urgency}
+                        onChange={(e) => setUrgency(e.target.value as ComplaintUrgency)}
+                        className="neo-input mt-1 w-full px-3 text-base"
+                        required
+                      >
+                        {COMPLAINT_URGENCIES.map((u) => (
+                          <option key={u} value={u}>
+                            {formatEnumLabel(u)}
+                          </option>
+                        ))}
+                      </select>
                     </div>
                   </div>
-                  {c.description && <p className="mt-2 text-sm text-slate-700">{c.description}</p>}
-                  {c.resolutionNotes && (
-                    <p className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-700">
-                      <span className="font-semibold">Admin note:</span> {c.resolutionNotes}
-                    </p>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
 
-          {!loading && totalPages > 1 && (
-            <nav aria-label="Complaints pagination" className="flex items-center justify-between gap-2 pt-2">
-              <button
-                type="button"
-                disabled={page <= 0}
-                onClick={() => setPage((p) => Math.max(0, p - 1))}
-                className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                  <div>
+                    <label htmlFor="cmp-location" className="block text-sm font-extrabold text-black">
+                      Location
+                    </label>
+                    <input
+                      id="cmp-location"
+                      type="text"
+                      maxLength={60}
+                      value={locationZone}
+                      onChange={(e) => setLocationZone(e.target.value)}
+                      placeholder="e.g. Kitchen, Bathroom, Lobby"
+                      className="neo-input mt-1 w-full px-3 text-base"
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="cmp-description"
+                      className="block text-sm font-extrabold text-black"
+                    >
+                      Description (optional)
+                    </label>
+                    <textarea
+                      id="cmp-description"
+                      rows={3}
+                      maxLength={2000}
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      placeholder="Share helpful details..."
+                      className="neo-input mt-1 w-full px-3 py-2 text-base"
+                    />
+                  </div>
+
+                  {submitError && (
+                    <div
+                      role="alert"
+                      className="border-[2.5px] border-black bg-[#FF6B6B] px-3 py-2 text-sm font-bold text-black"
+                    >
+                      {submitError}
+                    </div>
+                  )}
+                  {notice && (
+                    <div
+                      role="status"
+                      className="border-[2.5px] border-black bg-[#22D3C5] px-3 py-2 text-sm font-black text-black"
+                    >
+                      {notice}
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="neo-btn w-full bg-[#FFE500] px-5 text-sm sm:w-auto"
+                  >
+                    {submitting ? 'Submitting...' : 'Submit complaint'}
+                  </button>
+                </form>
+              </div>
+            </NeoWindow>
+
+            {loadError && (
+              <div
+                role="alert"
+                className="border-[3px] border-black bg-[#FF6B6B] px-4 py-2.5 text-sm font-bold text-black shadow-[4px_4px_0_#000]"
               >
-                Previous
-              </button>
-              <span className="text-xs text-slate-600">
-                Page {page + 1} of {totalPages}
-              </span>
-              <button
-                type="button"
-                disabled={page + 1 >= totalPages}
-                onClick={() => setPage((p) => p + 1)}
-                className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                {loadError}
+              </div>
+            )}
+
+            <NeoWindow
+              title={loading ? 'my-complaints' : `my-complaints (${totalElements} total)`}
+              accent="purple"
+            >
+              <div className="flex items-center justify-between border-b-2 border-black bg-[#E9E6DC] px-4 py-2">
+                <h2 className="text-sm font-black text-black">My flat&apos;s complaints</h2>
+                {totalElements > 0 && (
+                  <span className="text-xs font-black text-black tabular-nums">
+                    {totalElements} total
+                  </span>
+                )}
+              </div>
+
+              {loading ? (
+                <p className="p-5 text-sm font-bold text-black">Loading complaints...</p>
+              ) : complaints.length === 0 ? (
+                <p className="p-6 text-center text-sm font-bold text-black">
+                  No complaints submitted yet.
+                </p>
+              ) : (
+                <ul className="divide-y-[3px] divide-black">
+                  {complaints.map((c) => (
+                    <li key={c.id} className="p-4 sm:p-5">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h3 className="text-base font-black text-black break-words">{c.title}</h3>
+                          <p className="text-xs font-bold text-black/75">
+                            Flat {c.flatLabel} · {c.locationZone}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          <span className="neo-tag bg-[#E9E6DC]">
+                            {formatEnumLabel(c.category)}
+                          </span>
+                          <span className={`neo-tag ${neoUrgencyClass(c.urgency)}`}>
+                            {formatEnumLabel(c.urgency)}
+                          </span>
+                          <span className={`neo-tag ${neoStatusClass(c.status)}`}>
+                            {formatEnumLabel(c.status)}
+                          </span>
+                        </div>
+                      </div>
+                      {c.description && (
+                        <p className="mt-2 max-w-[65ch] text-sm font-medium text-black">
+                          {c.description}
+                        </p>
+                      )}
+                      {c.resolutionNotes && (
+                        <p className="mt-2 border-2 border-black bg-[#E9E6DC] px-3 py-2 text-xs font-bold text-black">
+                          Admin note: {c.resolutionNotes}
+                        </p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </NeoWindow>
+
+            {!loading && totalPages > 1 && (
+              <nav
+                aria-label="Complaints pagination"
+                className="flex items-center justify-between gap-2 pt-2"
               >
-                Next
-              </button>
-            </nav>
-          )}
-        </section>
+                <button
+                  type="button"
+                  disabled={page <= 0}
+                  onClick={() => setPage((p) => Math.max(0, p - 1))}
+                  className="neo-btn bg-white px-4 text-sm"
+                >
+                  Previous
+                </button>
+                <span className="text-sm font-black text-black">
+                  Page {page + 1} of {totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={page + 1 >= totalPages}
+                  onClick={() => setPage((p) => p + 1)}
+                  className="neo-btn bg-white px-4 text-sm"
+                >
+                  Next
+                </button>
+              </nav>
+            )}
           </>
         )}
       </main>

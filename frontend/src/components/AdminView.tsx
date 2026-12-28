@@ -11,7 +11,7 @@ import {
   COMPLAINT_STATUSES,
   COMPLAINT_URGENCIES,
   allowedNextStatuses,
-  urgencyBadgeClass,
+  formatEnumLabel,
   type ComplaintCategory,
   type ComplaintDto,
   type ComplaintStatus,
@@ -23,6 +23,7 @@ import {
 } from '../types';
 import { connectStompDestinations } from '../ws';
 import { AnnouncementsPanel } from './AnnouncementsPanel';
+import { NeoWindow } from './NeoWindow';
 import { NotificationBell } from './NotificationBell';
 
 interface AdminViewProps {
@@ -39,13 +40,37 @@ interface DraftEdit {
   dirty: boolean;
 }
 
+type AdminTab = 'complaints' | 'announcements';
+
 const SUMMARY_PERIODS: Array<{ value: SummaryPeriod; label: string }> = [
   { value: 'TODAY', label: 'Today' },
   { value: 'WEEK', label: 'This week' },
   { value: 'MONTH', label: 'This month' },
 ];
 
-type AdminTab = 'complaints' | 'announcements';
+function neoUrgencyClass(urgency: ComplaintUrgency): string {
+  switch (urgency) {
+    case 'HIGH':
+      return 'bg-[#FF6B6B]';
+    case 'MEDIUM':
+      return 'bg-[#FFE500]';
+    case 'LOW':
+      return 'bg-[#E9E6DC]';
+  }
+}
+
+function neoStatusClass(status: ComplaintStatus): string {
+  switch (status) {
+    case 'OPEN':
+      return 'bg-[#FFE500]';
+    case 'IN_PROGRESS':
+      return 'bg-[#22D3C5]';
+    case 'RESOLVED':
+      return 'bg-[#B08CFF]';
+    case 'CLOSED':
+      return 'bg-[#E9E6DC]';
+  }
+}
 
 export function AdminView({ token, user, onLogout }: AdminViewProps) {
   const [activeTab, setActiveTab] = useState<AdminTab>('complaints');
@@ -151,7 +176,7 @@ export function AdminView({ token, user, onLogout }: AdminViewProps) {
       setTotalElements(result.totalElements);
       // Preserve any unsaved drafts when filters or pages change.
       setDrafts((prev) => {
-        const next: Record<number, DraftEdit> = { ...prev };
+        const next = { ...prev };
         for (const c of result.content) {
           if (!next[c.id]?.dirty) {
             next[c.id] = {
@@ -191,15 +216,16 @@ export function AdminView({ token, user, onLogout }: AdminViewProps) {
     const draft = drafts[complaint.id];
     if (!draft) return;
 
+    setSaveError(null);
+    setSavedNotice(null);
+
     const trimmedNotes = draft.resolutionNotes.trim();
     if (draft.resolutionNotes.length > 0 && !trimmedNotes) {
-      setSaveError(`Complaint #${complaint.id}: resolution notes cannot be only whitespace.`);
+      setSaveError('Resolution notes cannot be only whitespace.');
       return;
     }
 
     setSavingId(complaint.id);
-    setSaveError(null);
-    setSavedNotice(null);
     try {
       const payload: {
         category: ComplaintCategory;
@@ -244,16 +270,18 @@ export function AdminView({ token, user, onLogout }: AdminViewProps) {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-4">
+    <div className="neo-page min-h-screen">
+      <header className="border-b-[3px] border-black bg-white">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3.5">
           <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-wide text-teal-700">
+            <span className="inline-block border-2 border-black bg-[#B08CFF] px-2 py-0.5 text-xs font-black text-black">
               CommunityHub · Admin
-            </p>
-            <h1 className="truncate text-lg font-bold text-slate-900">{user.fullName}</h1>
+            </span>
+            <h1 className="mt-1 truncate text-xl font-black tracking-tight text-black">
+              {user.fullName}
+            </h1>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <NotificationBell
               token={token}
               onAuthError={onLogout}
@@ -263,7 +291,7 @@ export function AdminView({ token, user, onLogout }: AdminViewProps) {
             <button
               type="button"
               onClick={onLogout}
-              className="min-h-[44px] rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-100"
+              className="neo-btn bg-white px-4 text-sm"
             >
               Sign out
             </button>
@@ -271,432 +299,516 @@ export function AdminView({ token, user, onLogout }: AdminViewProps) {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl space-y-5 px-4 py-6">
-        <nav aria-label="Admin sections" className="flex gap-2 border-b border-slate-200">
-          <button
-            type="button"
-            onClick={() => setActiveTab('complaints')}
-            className={`min-h-[44px] border-b-2 px-4 text-sm font-semibold ${
-              activeTab === 'complaints'
-                ? 'border-teal-700 text-teal-800'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
-            }`}
+      <main className="mx-auto max-w-5xl space-y-6 px-4 pb-24 pt-6 sm:pb-10">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <h2 className="neo-display text-3xl text-black sm:text-4xl">
+            Admin{' '}
+            <mark className="neo-highlight bg-[#FFE500] text-black">
+              {activeTab === 'complaints' ? 'desk' : 'notices'}
+            </mark>
+          </h2>
+
+          {/* Single responsive nav: top tabs on desktop, bottom bar on phones */}
+          <nav
+            aria-label="Admin sections"
+            className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-2 gap-2 border-t-[3px] border-black bg-white p-2 sm:static sm:flex sm:gap-2.5 sm:border-t-0 sm:bg-transparent sm:p-0"
           >
-            Complaints
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('announcements')}
-            className={`min-h-[44px] border-b-2 px-4 text-sm font-semibold ${
-              activeTab === 'announcements'
-                ? 'border-teal-700 text-teal-800'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Announcements
-          </button>
-        </nav>
+            <button
+              type="button"
+              aria-current={activeTab === 'complaints' ? 'page' : undefined}
+              onClick={() => setActiveTab('complaints')}
+              className={`neo-btn px-4 text-sm ${
+                activeTab === 'complaints' ? 'bg-[#FFE500]' : 'bg-white'
+              }`}
+            >
+              Complaints
+            </button>
+            <button
+              type="button"
+              aria-current={activeTab === 'announcements' ? 'page' : undefined}
+              onClick={() => setActiveTab('announcements')}
+              className={`neo-btn px-4 text-sm ${
+                activeTab === 'announcements' ? 'bg-[#FFE500]' : 'bg-white'
+              }`}
+            >
+              Announcements
+            </button>
+          </nav>
+        </div>
 
         {activeTab === 'announcements' ? (
           <AnnouncementsPanel token={token} canPost onAuthError={onLogout} />
         ) : (
           <>
-        <section
-          aria-label="Complaints summary"
-          className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-base font-semibold text-slate-900">Summary</h2>
-              {summary && (
-                <p className="text-xs text-slate-500">
-                  {summary.totalCount} raised · {summary.openCount} currently open · {summary.timezone}
-                </p>
-              )}
-            </div>
-            <div className="flex flex-wrap gap-2" role="group" aria-label="Summary period">
-              {SUMMARY_PERIODS.map((p) => {
-                const active = summaryPeriod === p.value;
-                return (
-                  <button
-                    key={p.value}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setSummaryPeriod(p.value)}
-                    className={`min-h-[40px] rounded-lg border px-3 text-sm font-medium ${
-                      active
-                        ? 'border-teal-700 bg-teal-700 text-white'
-                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
-                    }`}
+            <NeoWindow title="complaints-summary" accent="turquoise" ariaLabel="Complaints summary">
+              <div className="space-y-5 p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-xl font-black tracking-tight text-black">Summary</h2>
+                    {summary && (
+                      <p className="mt-1 text-sm font-bold text-black">
+                        {summary.totalCount} raised · {summary.openCount} currently open ·{' '}
+                        {summary.timezone}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-2" role="group" aria-label="Summary period">
+                    {SUMMARY_PERIODS.map((p) => {
+                      const active = summaryPeriod === p.value;
+                      return (
+                        <button
+                          key={p.value}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setSummaryPeriod(p.value)}
+                          className={`neo-btn px-3 text-xs sm:text-sm ${
+                            active ? 'bg-[#FFE500]' : 'bg-white'
+                          }`}
+                        >
+                          {p.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {summaryError && (
+                  <div
+                    role="alert"
+                    className="border-[2.5px] border-black bg-[#FF6B6B] px-3 py-2 text-sm font-bold text-black"
                   >
-                    {p.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {summaryError && (
-            <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-              {summaryError}
-            </div>
-          )}
-
-          {summaryLoading && !summary ? (
-            <p className="text-sm text-slate-500">Loading summary...</p>
-          ) : (
-            summary && (
-              <>
-                <div className="grid gap-4 md:grid-cols-3">
-                  <div className="rounded-lg border border-slate-100 bg-slate-50 p-3">
-                    <h3 className="text-xs font-semibold text-slate-700">By category</h3>
-                    <dl className="mt-2 space-y-1 text-xs">
-                      {Object.entries(summary.byCategory).map(([key, count]) => (
-                        <div key={key} className="flex items-center justify-between gap-2">
-                          <dt className="text-slate-600">{key}</dt>
-                          <dd className="font-semibold text-slate-900">{count}</dd>
-                        </div>
-                      ))}
-                    </dl>
+                    {summaryError}
                   </div>
+                )}
 
-                  <div className="rounded-lg border border-slate-100 bg-slate-50 p-3">
-                    <h3 className="text-xs font-semibold text-slate-700">By status</h3>
-                    <dl className="mt-2 space-y-1 text-xs">
-                      {Object.entries(summary.byStatus).map(([key, count]) => (
-                        <div key={key} className="flex items-center justify-between gap-2">
-                          <dt className="text-slate-600">{key}</dt>
-                          <dd className="font-semibold text-slate-900">{count}</dd>
+                {summaryLoading && !summary ? (
+                  <p className="text-sm font-bold text-black">Loading summary...</p>
+                ) : (
+                  summary && (
+                    <>
+                      {/* Single divided ledger table instead of identical stat cards */}
+                      <div className="grid divide-y-[2.5px] divide-black border-[2.5px] border-black bg-white md:grid-cols-3 md:divide-x-[2.5px] md:divide-y-0">
+                        <div className="p-3">
+                          <h3 className="inline-block bg-[#FFE500] px-1.5 py-0.5 text-xs font-black text-black">
+                            By category
+                          </h3>
+                          <dl className="mt-2 divide-y divide-black/25 text-xs">
+                            {Object.entries(summary.byCategory).map(([key, count]) => (
+                              <div key={key} className="flex items-center justify-between gap-2 py-1">
+                                <dt className="font-semibold text-black">{formatEnumLabel(key)}</dt>
+                                <dd className="font-black text-black tabular-nums">{count}</dd>
+                              </div>
+                            ))}
+                          </dl>
                         </div>
-                      ))}
-                    </dl>
-                  </div>
 
-                  <div className="rounded-lg border border-slate-100 bg-slate-50 p-3">
-                    <h3 className="text-xs font-semibold text-slate-700">By urgency</h3>
-                    <dl className="mt-2 space-y-1 text-xs">
-                      {Object.entries(summary.byUrgency).map(([key, count]) => (
-                        <div key={key} className="flex items-center justify-between gap-2">
-                          <dt className="text-slate-600">{key}</dt>
-                          <dd className="font-semibold text-slate-900">{count}</dd>
+                        <div className="p-3">
+                          <h3 className="inline-block bg-[#22D3C5] px-1.5 py-0.5 text-xs font-black text-black">
+                            By status
+                          </h3>
+                          <dl className="mt-2 divide-y divide-black/25 text-xs">
+                            {Object.entries(summary.byStatus).map(([key, count]) => (
+                              <div key={key} className="flex items-center justify-between gap-2 py-1">
+                                <dt className="font-semibold text-black">{formatEnumLabel(key)}</dt>
+                                <dd className="font-black text-black tabular-nums">{count}</dd>
+                              </div>
+                            ))}
+                          </dl>
                         </div>
-                      ))}
-                    </dl>
-                  </div>
-                </div>
 
-                <div className="border-t border-slate-100 pt-4">
-                  <h3 className="text-sm font-semibold text-slate-900">
-                    Open issues ({summary.openCount})
-                  </h3>
-                  {summary.openIssues.length === 0 ? (
-                    <p className="mt-2 text-xs text-slate-500">No open issues.</p>
-                  ) : (
-                    <ul className="mt-2 divide-y divide-slate-100">
-                      {summary.openIssues.map((item) => (
-                        <li
-                          key={item.id}
-                          className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"
-                        >
-                          <div className="min-w-0">
-                            <span className="font-medium text-teal-700">#{item.id}</span>{' '}
-                            <span className="font-semibold text-slate-900">{item.title}</span>{' '}
-                            <span className="text-slate-500">
-                              · Flat {item.flatLabel} · {item.category}
-                            </span>
+                        <div className="p-3">
+                          <h3 className="inline-block bg-[#B08CFF] px-1.5 py-0.5 text-xs font-black text-black">
+                            By urgency
+                          </h3>
+                          <dl className="mt-2 divide-y divide-black/25 text-xs">
+                            {Object.entries(summary.byUrgency).map(([key, count]) => (
+                              <div key={key} className="flex items-center justify-between gap-2 py-1">
+                                <dt className="font-semibold text-black">{formatEnumLabel(key)}</dt>
+                                <dd className="font-black text-black tabular-nums">{count}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                        </div>
+                      </div>
+
+                      <div>
+                        <h3 className="text-sm font-black text-black">
+                          Open issues ({summary.openCount})
+                        </h3>
+                        {summary.openIssues.length === 0 ? (
+                          <p className="mt-2 text-sm font-medium text-black">No open issues.</p>
+                        ) : (
+                          <div className="mt-2 overflow-x-auto border-[2.5px] border-black">
+                            <table className="w-full border-collapse text-left text-xs">
+                              <thead className="border-b-[2.5px] border-black bg-[#E9E6DC] text-black">
+                                <tr>
+                                  <th className="px-3 py-2 font-black">ID</th>
+                                  <th className="px-3 py-2 font-black">Issue</th>
+                                  <th className="hidden px-3 py-2 font-black sm:table-cell">Flat</th>
+                                  <th className="hidden px-3 py-2 font-black md:table-cell">Category</th>
+                                  <th className="hidden px-3 py-2 font-black sm:table-cell">Urgency</th>
+                                  <th className="hidden px-3 py-2 font-black sm:table-cell">Status</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y-2 divide-black bg-white">
+                                {summary.openIssues.map((item) => (
+                                  <tr key={item.id} className="hover:bg-[#FFFBD1]">
+                                    <td className="px-3 py-2 align-top font-black text-black tabular-nums">
+                                      #{item.id}
+                                    </td>
+                                    <td className="px-3 py-2 font-bold text-black">
+                                      <span>{item.title}</span>
+                                      <span className="mt-0.5 block text-[11px] font-medium text-black/75 sm:hidden">
+                                        Flat {item.flatLabel} · {formatEnumLabel(item.category)}
+                                      </span>
+                                      <div className="mt-1.5 flex flex-wrap gap-1.5 sm:hidden">
+                                        <span className={`neo-tag ${neoUrgencyClass(item.urgency)}`}>
+                                          {formatEnumLabel(item.urgency)}
+                                        </span>
+                                        <span className={`neo-tag ${neoStatusClass(item.status)}`}>
+                                          {formatEnumLabel(item.status)}
+                                        </span>
+                                      </div>
+                                    </td>
+                                    <td className="hidden px-3 py-2 font-bold text-black sm:table-cell">
+                                      {item.flatLabel}
+                                    </td>
+                                    <td className="hidden px-3 py-2 font-semibold text-black md:table-cell">
+                                      {formatEnumLabel(item.category)}
+                                    </td>
+                                    <td className="hidden px-3 py-2 sm:table-cell">
+                                      <span className={`neo-tag ${neoUrgencyClass(item.urgency)}`}>
+                                        {formatEnumLabel(item.urgency)}
+                                      </span>
+                                    </td>
+                                    <td className="hidden px-3 py-2 sm:table-cell">
+                                      <span className={`neo-tag ${neoStatusClass(item.status)}`}>
+                                        {formatEnumLabel(item.status)}
+                                      </span>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
                           </div>
-                          <div className="flex flex-wrap gap-1.5">
-                            <span
-                              className={`rounded-full px-2 py-0.5 font-medium ${urgencyBadgeClass(item.urgency)}`}
-                            >
-                              {item.urgency}
-                            </span>
-                            <span className="rounded-full bg-amber-50 px-2 py-0.5 font-medium text-amber-800">
-                              {item.status}
-                            </span>
+                        )}
+                      </div>
+                    </>
+                  )
+                )}
+              </div>
+            </NeoWindow>
+
+            <section
+              aria-label="Complaint filters"
+              className="grid gap-3 border-[3px] border-black bg-[#FFE500] p-4 shadow-[5px_5px_0_#000] sm:grid-cols-3"
+            >
+              <div>
+                <label htmlFor="filter-status" className="block text-xs font-black text-black">
+                  Filter by status
+                </label>
+                <select
+                  id="filter-status"
+                  value={filterStatus}
+                  onChange={(e) => {
+                    setFilterStatus(e.target.value as ComplaintStatus | '');
+                    setPage(0);
+                  }}
+                  className="neo-input mt-1 w-full px-3 text-sm"
+                >
+                  <option value="">All statuses</option>
+                  {COMPLAINT_STATUSES.map((s) => (
+                    <option key={s} value={s}>
+                      {formatEnumLabel(s)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="filter-category" className="block text-xs font-black text-black">
+                  Filter by category
+                </label>
+                <select
+                  id="filter-category"
+                  value={filterCategory}
+                  onChange={(e) => {
+                    setFilterCategory(e.target.value as ComplaintCategory | '');
+                    setPage(0);
+                  }}
+                  className="neo-input mt-1 w-full px-3 text-sm"
+                >
+                  <option value="">All categories</option>
+                  {COMPLAINT_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {formatEnumLabel(c)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="filter-urgency" className="block text-xs font-black text-black">
+                  Filter by urgency
+                </label>
+                <select
+                  id="filter-urgency"
+                  value={filterUrgency}
+                  onChange={(e) => {
+                    setFilterUrgency(e.target.value as ComplaintUrgency | '');
+                    setPage(0);
+                  }}
+                  className="neo-input mt-1 w-full px-3 text-sm"
+                >
+                  <option value="">All urgencies</option>
+                  {COMPLAINT_URGENCIES.map((u) => (
+                    <option key={u} value={u}>
+                      {formatEnumLabel(u)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </section>
+
+            {loadError && (
+              <div
+                role="alert"
+                className="border-[3px] border-black bg-[#FF6B6B] px-4 py-2.5 text-sm font-bold text-black shadow-[4px_4px_0_#000]"
+              >
+                {loadError}
+              </div>
+            )}
+            {saveError && (
+              <div
+                role="alert"
+                className="border-[3px] border-black bg-[#FF6B6B] px-4 py-2.5 text-sm font-bold text-black shadow-[4px_4px_0_#000]"
+              >
+                {saveError}
+              </div>
+            )}
+            {savedNotice && (
+              <div
+                role="status"
+                className="border-[3px] border-black bg-[#22D3C5] px-4 py-2.5 text-sm font-black text-black shadow-[4px_4px_0_#000]"
+              >
+                {savedNotice}
+              </div>
+            )}
+
+            <NeoWindow
+              title={loading ? 'complaint-queue' : `complaint-queue (${totalElements} total)`}
+              accent="purple"
+              ariaLabel="Complaint queue"
+            >
+              {loading ? (
+                <p className="p-5 text-sm font-bold text-black">Loading complaints...</p>
+              ) : complaints.length === 0 ? (
+                <p className="p-6 text-center text-sm font-bold text-black">
+                  No complaints match the current filter.
+                </p>
+              ) : (
+                <ul className="divide-y-[3px] divide-black">
+                  {complaints.map((c) => {
+                    const draft = drafts[c.id] ?? {
+                      category: c.category,
+                      urgency: c.urgency,
+                      status: c.status,
+                      resolutionNotes: c.resolutionNotes ?? '',
+                      dirty: false,
+                    };
+                    const categoryOptions =
+                      c.category === 'UNCATEGORISED'
+                        ? COMPLAINT_CATEGORIES
+                        : COMPLAINT_CATEGORIES.filter((cat) => cat !== 'UNCATEGORISED');
+                    const statusOptions = allowedNextStatuses(c.status);
+                    return (
+                      <li key={c.id} className="p-4 transition-colors hover:bg-[#FFFDF0] sm:p-5">
+                        <div className="grid gap-4 lg:grid-cols-[1fr_1.35fr] lg:items-start">
+                          <div className="min-w-0 space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="neo-tag bg-[#E9E6DC] tabular-nums">
+                                #{c.id} · v{c.version}
+                              </span>
+                              <span className="neo-tag bg-[#22D3C5]">Flat {c.flatLabel}</span>
+                              {draft.dirty && (
+                                <span className="neo-tag bg-[#FFE500]">Unsaved changes</span>
+                              )}
+                            </div>
+                            <h2 className="text-lg font-black leading-snug text-black break-words">
+                              {c.title}
+                            </h2>
+                            <p className="text-xs font-bold text-black/80">
+                              {c.locationZone} · By {c.createdByName}
+                            </p>
+                            {c.description && (
+                              <p className="max-w-[60ch] pt-1 text-sm font-medium text-black">
+                                {c.description}
+                              </p>
+                            )}
                           </div>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              </>
-            )
-          )}
-        </section>
 
-        <section className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-3">
-          <div>
-            <label htmlFor="filter-status" className="block text-xs font-medium text-slate-600">
-              Filter by status
-            </label>
-            <select
-              id="filter-status"
-              value={filterStatus}
-              onChange={(e) => {
-                setFilterStatus(e.target.value as ComplaintStatus | '');
-                setPage(0);
-              }}
-              className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900"
-            >
-              <option value="">All statuses</option>
-              {COMPLAINT_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="filter-category" className="block text-xs font-medium text-slate-600">
-              Filter by category
-            </label>
-            <select
-              id="filter-category"
-              value={filterCategory}
-              onChange={(e) => {
-                setFilterCategory(e.target.value as ComplaintCategory | '');
-                setPage(0);
-              }}
-              className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900"
-            >
-              <option value="">All categories</option>
-              {COMPLAINT_CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="filter-urgency" className="block text-xs font-medium text-slate-600">
-              Filter by urgency
-            </label>
-            <select
-              id="filter-urgency"
-              value={filterUrgency}
-              onChange={(e) => {
-                setFilterUrgency(e.target.value as ComplaintUrgency | '');
-                setPage(0);
-              }}
-              className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900"
-            >
-              <option value="">All urgencies</option>
-              {COMPLAINT_URGENCIES.map((u) => (
-                <option key={u} value={u}>
-                  {u}
-                </option>
-              ))}
-            </select>
-          </div>
-        </section>
-
-        {loadError && (
-          <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-            {loadError}
-          </div>
-        )}
-        {saveError && (
-          <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-            {saveError}
-          </div>
-        )}
-        {savedNotice && (
-          <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
-            {savedNotice}
-          </div>
-        )}
-
-        {loading ? (
-          <p className="text-sm text-slate-500">Loading complaints...</p>
-        ) : complaints.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
-            No complaints match the current filter.
-          </div>
-        ) : (
-          <>
-            <p className="text-xs text-slate-500">{totalElements} total</p>
-            <ul className="space-y-4">
-              {complaints.map((c) => {
-                const draft = drafts[c.id] ?? {
-                  category: c.category,
-                  urgency: c.urgency,
-                  status: c.status,
-                  resolutionNotes: c.resolutionNotes ?? '',
-                  dirty: false,
-                };
-                const categoryOptions =
-                  c.category === 'UNCATEGORISED'
-                    ? COMPLAINT_CATEGORIES
-                    : COMPLAINT_CATEGORIES.filter((cat) => cat !== 'UNCATEGORISED');
-                const statusOptions = allowedNextStatuses(c.status);
-                return (
-                  <li key={c.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-xs font-medium text-teal-700">
-                          #{c.id} · v{c.version} · Flat {c.flatLabel} · {c.locationZone}
-                        </p>
-                        <h2 className="font-semibold text-slate-900">{c.title}</h2>
-                        <p className="text-xs text-slate-500">By {c.createdByName}</p>
-                      </div>
-                      {draft.dirty && (
-                        <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800">
-                          Unsaved changes
-                        </span>
-                      )}
-                    </div>
-                    {c.description && <p className="mt-2 text-sm text-slate-700">{c.description}</p>}
-
-                    <div className="mt-4 grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-3">
-                      <div>
-                        <label htmlFor={`cat-${c.id}`} className="block text-xs font-medium text-slate-600">
-                          Category
-                        </label>
-                        <select
-                          id={`cat-${c.id}`}
-                          value={draft.category}
-                          onChange={(e) =>
-                            setDrafts((prev) => ({
-                              ...prev,
-                              [c.id]: {
-                                ...draft,
-                                category: e.target.value as ComplaintCategory,
-                                dirty: true,
-                              },
-                            }))
-                          }
-                          className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900"
-                        >
-                          {categoryOptions.map((cat) => (
-                            <option key={cat} value={cat}>
-                              {cat}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <label htmlFor={`urg-${c.id}`} className="block text-xs font-medium text-slate-600">
-                          Urgency
-                        </label>
-                        <select
-                          id={`urg-${c.id}`}
-                          value={draft.urgency}
-                          onChange={(e) =>
-                            setDrafts((prev) => ({
-                              ...prev,
-                              [c.id]: {
-                                ...draft,
-                                urgency: e.target.value as ComplaintUrgency,
-                                dirty: true,
-                              },
-                            }))
-                          }
-                          className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900"
-                        >
-                          {COMPLAINT_URGENCIES.map((u) => (
-                            <option key={u} value={u}>
-                              {u}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <label htmlFor={`status-${c.id}`} className="block text-xs font-medium text-slate-600">
-                          Status
-                        </label>
-                        <select
-                          id={`status-${c.id}`}
-                          value={draft.status}
-                          onChange={(e) =>
-                            setDrafts((prev) => ({
-                              ...prev,
-                              [c.id]: {
-                                ...draft,
-                                status: e.target.value as ComplaintStatus,
-                                dirty: true,
-                              },
-                            }))
-                          }
-                          className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900"
-                        >
-                          {statusOptions.map((st) => (
-                            <option key={st} value={st}>
-                              {st}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="sm:col-span-3">
-                        <div className="flex items-center justify-between">
-                          <label htmlFor={`notes-${c.id}`} className="block text-xs font-medium text-slate-600">
-                            Resolution notes
-                          </label>
-                          <span className="text-xs text-slate-400">
-                            {draft.resolutionNotes.length}/2000
-                          </span>
+                          <div className="grid gap-3 border-t-2 border-black pt-3 sm:grid-cols-3 lg:border-l-2 lg:border-t-0 lg:pl-4 lg:pt-0">
+                            <div>
+                              <label
+                                htmlFor={`cat-${c.id}`}
+                                className="block text-xs font-black text-black"
+                              >
+                                Category
+                              </label>
+                              <select
+                                id={`cat-${c.id}`}
+                                value={draft.category}
+                                onChange={(e) =>
+                                  setDrafts((prev) => ({
+                                    ...prev,
+                                    [c.id]: {
+                                      ...draft,
+                                      category: e.target.value as ComplaintCategory,
+                                      dirty: true,
+                                    },
+                                  }))
+                                }
+                                className="neo-input mt-1 w-full px-2 text-xs font-bold"
+                              >
+                                {categoryOptions.map((cat) => (
+                                  <option key={cat} value={cat}>
+                                    {formatEnumLabel(cat)}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div>
+                              <label
+                                htmlFor={`urg-${c.id}`}
+                                className="block text-xs font-black text-black"
+                              >
+                                Urgency
+                              </label>
+                              <select
+                                id={`urg-${c.id}`}
+                                value={draft.urgency}
+                                onChange={(e) =>
+                                  setDrafts((prev) => ({
+                                    ...prev,
+                                    [c.id]: {
+                                      ...draft,
+                                      urgency: e.target.value as ComplaintUrgency,
+                                      dirty: true,
+                                    },
+                                  }))
+                                }
+                                className="neo-input mt-1 w-full px-2 text-xs font-bold"
+                              >
+                                {COMPLAINT_URGENCIES.map((u) => (
+                                  <option key={u} value={u}>
+                                    {formatEnumLabel(u)}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div>
+                              <label
+                                htmlFor={`status-${c.id}`}
+                                className="block text-xs font-black text-black"
+                              >
+                                Status
+                              </label>
+                              <select
+                                id={`status-${c.id}`}
+                                value={draft.status}
+                                onChange={(e) =>
+                                  setDrafts((prev) => ({
+                                    ...prev,
+                                    [c.id]: {
+                                      ...draft,
+                                      status: e.target.value as ComplaintStatus,
+                                      dirty: true,
+                                    },
+                                  }))
+                                }
+                                className="neo-input mt-1 w-full px-2 text-xs font-bold"
+                              >
+                                {statusOptions.map((st) => (
+                                  <option key={st} value={st}>
+                                    {formatEnumLabel(st)}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div className="sm:col-span-3">
+                              <div className="flex items-center justify-between">
+                                <label
+                                  htmlFor={`notes-${c.id}`}
+                                  className="block text-xs font-black text-black"
+                                >
+                                  Resolution notes
+                                </label>
+                                <span className="text-xs font-bold text-black/70 tabular-nums">
+                                  {draft.resolutionNotes.length}/2000
+                                </span>
+                              </div>
+                              <textarea
+                                id={`notes-${c.id}`}
+                                rows={2}
+                                maxLength={2000}
+                                value={draft.resolutionNotes}
+                                onChange={(e) =>
+                                  setDrafts((prev) => ({
+                                    ...prev,
+                                    [c.id]: {
+                                      ...draft,
+                                      resolutionNotes: e.target.value,
+                                      dirty: true,
+                                    },
+                                  }))
+                                }
+                                placeholder="Optional note for the resident"
+                                className="neo-input mt-1 w-full px-3 py-2 text-sm"
+                              />
+                            </div>
+                            <div className="sm:col-span-3">
+                              <button
+                                type="button"
+                                disabled={savingId === c.id}
+                                onClick={() => void handleSave(c)}
+                                className="neo-btn w-full bg-[#FFE500] px-5 text-sm sm:w-auto"
+                              >
+                                {savingId === c.id ? 'Saving...' : 'Save changes'}
+                              </button>
+                            </div>
+                          </div>
                         </div>
-                        <textarea
-                          id={`notes-${c.id}`}
-                          rows={2}
-                          maxLength={2000}
-                          value={draft.resolutionNotes}
-                          onChange={(e) =>
-                            setDrafts((prev) => ({
-                              ...prev,
-                              [c.id]: {
-                                ...draft,
-                                resolutionNotes: e.target.value,
-                                dirty: true,
-                              },
-                            }))
-                          }
-                          placeholder="Optional note for the resident"
-                          className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
-                        />
-                      </div>
-                    </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </NeoWindow>
 
-                    <div className="mt-3">
-                      <button
-                        type="button"
-                        disabled={savingId === c.id}
-                        onClick={() => void handleSave(c)}
-                        className="min-h-[44px] w-full rounded-lg bg-teal-700 px-4 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60 sm:w-auto"
-                      >
-                        {savingId === c.id ? 'Saving...' : 'Save changes'}
-                      </button>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          </>
-        )}
-
-        {!loading && totalPages > 1 && (
-          <nav aria-label="Complaints pagination" className="flex items-center justify-between gap-2 pt-2">
-            <button
-              type="button"
-              disabled={page <= 0}
-              onClick={() => setPage((p) => Math.max(0, p - 1))}
-              className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
-            >
-              Previous
-            </button>
-            <span className="text-xs text-slate-600">
-              Page {page + 1} of {totalPages}
-            </span>
-            <button
-              type="button"
-              disabled={page + 1 >= totalPages}
-              onClick={() => setPage((p) => p + 1)}
-              className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
-            >
-              Next
-            </button>
-          </nav>
-        )}
+            {!loading && totalPages > 1 && (
+              <nav
+                aria-label="Complaints pagination"
+                className="flex items-center justify-between gap-2 pt-2"
+              >
+                <button
+                  type="button"
+                  disabled={page <= 0}
+                  onClick={() => setPage((p) => Math.max(0, p - 1))}
+                  className="neo-btn bg-white px-4 text-sm"
+                >
+                  Previous
+                </button>
+                <span className="text-sm font-black text-black">
+                  Page {page + 1} of {totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={page + 1 >= totalPages}
+                  onClick={() => setPage((p) => p + 1)}
+                  className="neo-btn bg-white px-4 text-sm"
+                >
+                  Next
+                </button>
+              </nav>
+            )}
           </>
         )}
       </main>

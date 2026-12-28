@@ -449,7 +449,7 @@ describe('CommunityHub complaints slice', () => {
 
     expect(await screen.findByText('Sink leak')).toBeInTheDocument();
     expect(screen.getByText(/Flat C-303/i)).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('PLUMBING, HIGH urgency');
+    expect(screen.getByRole('status')).toHaveTextContent('Plumbing, High urgency');
   });
 
   it('separates resident load error from submit validation error', async () => {
