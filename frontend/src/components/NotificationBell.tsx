@@ -180,7 +180,7 @@ export function NotificationBell({
         aria-expanded={open}
         aria-haspopup="dialog"
         onClick={() => setOpen((prev) => !prev)}
-        className="neo-btn relative min-w-[44px] bg-white px-2.5"
+        className="neo-btn relative min-w-[2.75rem] bg-white px-2.5"
       >
         <svg
           className="h-5 w-5"
@@ -196,7 +196,7 @@ export function NotificationBell({
           <path d="M13.73 21a2 2 0 0 1-3.46 0" />
         </svg>
         {unreadCount > 0 && (
-          <span className="absolute -right-2 -top-2 inline-flex min-h-[22px] min-w-[22px] items-center justify-center border-2 border-black bg-[#FF6B6B] px-1 text-[11px] font-black leading-none text-black">
+          <span className="absolute -right-2 -top-2 inline-flex min-h-[1.375rem] min-w-[1.375rem] items-center justify-center border-[0.125rem] border-black bg-[#FF6B6B] px-1 text-[0.6875rem] font-black leading-none text-black">
             {badgeText}
           </span>
         )}
@@ -206,16 +206,16 @@ export function NotificationBell({
         <div
           role="dialog"
           aria-label="Notifications panel"
-          className="fixed inset-x-3 top-20 z-30 max-h-[75vh] overflow-y-auto rounded-[2px] border-[3px] border-black bg-white shadow-[6px_6px_0_#000] sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-3 sm:w-96"
+          className="fixed inset-x-3 top-20 z-30 max-h-[75vh] overflow-y-auto rounded-[0.125rem] border-[0.1875rem] border-black bg-white shadow-[0.375rem_0.375rem_0_#000] sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-3 sm:w-96"
         >
-          <div className="flex items-center justify-between gap-2 border-b-[3px] border-black bg-[#FFE500] px-4 py-2.5">
+          <div className="flex items-center justify-between gap-2 border-b-[0.1875rem] border-black bg-[#FFE500] px-4 py-2.5">
             <h2 className="text-sm font-black text-black">Notifications</h2>
             {unreadCount > 0 && (
               <button
                 type="button"
                 disabled={markingAll}
                 onClick={handleMarkAllRead}
-                className="neo-btn min-h-[36px] bg-white px-2.5 text-xs shadow-[2px_2px_0_#000]"
+                className="neo-btn min-h-[2.25rem] bg-white px-2.5 text-xs shadow-[0.125rem_0.125rem_0_#000]"
               >
                 {markingAll ? 'Updating...' : 'Mark all read'}
               </button>
@@ -225,7 +225,7 @@ export function NotificationBell({
           {error && (
             <div
               role="alert"
-              className="border-b-2 border-black bg-[#FF6B6B] px-4 py-2 text-xs font-bold text-black"
+              className="border-b-[0.125rem] border-black bg-[#FF6B6B] px-4 py-2 text-xs font-bold text-black"
             >
               {error}
             </div>
@@ -282,7 +282,7 @@ export function NotificationBell({
                           type="button"
                           disabled={busyId === item.id}
                           onClick={() => handleMarkRead(item)}
-                          className="neo-btn min-h-[44px] bg-white px-3 text-xs shadow-[2px_2px_0_#000]"
+                          className="neo-btn min-h-[2.75rem] bg-white px-3 text-xs shadow-[0.125rem_0.125rem_0_#000]"
                         >
                           {busyId === item.id ? 'Saving...' : 'Mark read'}
                         </button>
